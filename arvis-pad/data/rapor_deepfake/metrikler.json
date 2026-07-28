@@ -1,0 +1,106 @@
+{
+  "uyari": "Sentetik degerlendirme seti — gercek deepfake verisinde basarim farkli olur. Bu sayilar ayirt etme yeteneginin gostergesidir, saha dogrulugu degildir.",
+  "ornek_sayisi": 70,
+  "gercek": 35,
+  "sahte": 35,
+  "auc": 0.7175510204081632,
+  "eer": 0.3142857142857143,
+  "eer_esik": 34.68980736144671,
+  "karar_esigi": 40.0,
+  "apcer_kacan_sahte": 0.7714285714285715,
+  "bpcer_reddedilen_gercek": 0.02857142857142857,
+  "acer": 0.4,
+  "karisiklik_matrisi": {
+    "satir=gercek_dogru": [
+      "gercek",
+      "sahte"
+    ],
+    "matris": [
+      [
+        34,
+        1
+      ],
+      [
+        27,
+        8
+      ]
+    ]
+  },
+  "kanal_auc": {
+    "zamansal_genai": 1.0,
+    "dct_jpeg": 0.8816326530612244,
+    "moire": 0.8310204081632653,
+    "genai_spektrum": 0.7020408163265306,
+    "residual": 0.6783673469387755,
+    "harman_siniri": 0.6000000000000001,
+    "wavelet": 0.4188948306595366
+  },
+  "katman_auc": {
+    "fft": 0.8285714285714286,
+    "dct": 0.7453061224489796,
+    "kalinti": 0.7093877551020409,
+    "butunluk": 0.5333333333333334,
+    "wavelet": 0.4019607843137255
+  },
+  "aile_bazli_katman_yakalama_orani": {
+    "bolgesel_duzenleme": {
+      "kalinti": 0.875,
+      "fft": 0.0,
+      "dct": 0.0,
+      "wavelet": 0.0,
+      "butunluk": 0.0
+    },
+    "difuzyon": {
+      "kalinti": 1.0,
+      "fft": 0.0,
+      "dct": 0.0,
+      "wavelet": 0.0
+    },
+    "tam_kare_uretim": {
+      "fft": 1.0,
+      "kalinti": 0.875,
+      "dct": 0.0,
+      "wavelet": 0.0,
+      "butunluk": 0.0
+    },
+    "video_deepfake": {
+      "fft": 0.0,
+      "dct": 0.0,
+      "kalinti": 0.0,
+      "wavelet": 0.0,
+      "butunluk": 0.0
+    },
+    "video_gercek": {
+      "fft": 0.0,
+      "dct": 0.0,
+      "kalinti": 0.0,
+      "wavelet": 0.0,
+      "butunluk": 0.0
+    },
+    "yuz_degistirme": {
+      "kalinti": 0.875,
+      "wavelet": 0.125,
+      "fft": 0.0,
+      "dct": 0.0,
+      "butunluk": 0.0
+    }
+  },
+  "gercekte_katman_yanlis_takilma_orani": {
+    "fft": 0.0,
+    "dct": 0.0,
+    "kalinti": 0.9142857142857143,
+    "wavelet": 0.0,
+    "butunluk": 0.0
+  },
+  "alt_tur_ortalama_risk": {
+    "bolgesel_duzenleme": 33.47987911447233,
+    "difuzyon": 37.4203293762205,
+    "gercek": 34.130390937875426,
+    "tam_kare_uretim": 59.342456863073124,
+    "video_deepfake": 26.024573913755475,
+    "video_gercek": 27.02968214148721,
+    "yuz_degistirme": 34.69262622178727
+  },
+  "gercek_risk_ort": 33.52175875532786,
+  "sahte_risk_ort": 39.93017298130549
+}

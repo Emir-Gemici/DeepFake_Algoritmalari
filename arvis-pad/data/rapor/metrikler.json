@@ -1,0 +1,77 @@
+{
+  "uyari": "Sentetik degerlendirme seti — gercek saldiri verisinde basarim farkli olur. Bu sayilar ayirt etme yeteneginin gostergesidir, saha dogrulugu degildir.",
+  "ornek_sayisi": 48,
+  "gercek": 24,
+  "saldiri": 24,
+  "auc": 1.0,
+  "eer": 0.0,
+  "eer_esik": 40.004514102125384,
+  "karar_esigi": 35.0,
+  "apcer": 0.0,
+  "bpcer": 0.0,
+  "acer": 0.0,
+  "karisiklik_matrisi": {
+    "satir=gercek_dogru": [
+      "gercek",
+      "saldiri"
+    ],
+    "matris": [
+      [
+        24,
+        0
+      ],
+      [
+        0,
+        24
+      ]
+    ]
+  },
+  "kanal_auc": {
+    "dct_jpeg": 1.0,
+    "doku": 1.0,
+    "residual": 1.0,
+    "wavelet": 0.96875,
+    "parlama": 0.842013888888889,
+    "sikistirma": 0.6666666666666666,
+    "keskinlik": 0.6493055555555555,
+    "moire": 0.6336805555555556,
+    "ekran_kenari": 0.5633680555555556
+  },
+  "alt_tur_kanal_auc": {
+    "dusuk_kalite_jpeg": {
+      "dct_jpeg": 1.0,
+      "doku": 1.0,
+      "residual": 1.0,
+      "sikistirma": 1.0,
+      "wavelet": 0.90625,
+      "moire": 0.9010416666666667,
+      "ekran_kenari": 0.5833333333333333,
+      "parlama": 0.5260416666666666,
+      "keskinlik": 0.16666666666666669
+    },
+    "ekran_replay": {
+      "dct_jpeg": 1.0,
+      "doku": 1.0,
+      "ekran_kenari": 1.0,
+      "moire": 1.0,
+      "parlama": 1.0,
+      "residual": 1.0,
+      "sikistirma": 1.0,
+      "wavelet": 1.0,
+      "keskinlik": 0.78125
+    },
+    "poster_baski": {
+      "dct_jpeg": 1.0,
+      "doku": 1.0,
+      "keskinlik": 1.0,
+      "parlama": 1.0,
+      "residual": 1.0,
+      "wavelet": 1.0,
+      "ekran_kenari": 0.10677083333333334,
+      "moire": 0.0,
+      "sikistirma": 0.0
+    }
+  },
+  "gercek_risk_ort": 23.45490017801193,
+  "saldiri_risk_ort": 57.25947698345649
+}

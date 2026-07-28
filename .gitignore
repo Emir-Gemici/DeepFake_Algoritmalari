@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Araclarla yeniden uretilen degerlendirme setleri.
+# Bunlar depoya girmez; asagidaki komutlarla yeniden uretilir:
+#   py -3 tools/make_dataset.py --adet 24 --cikti data/eval
+#   py -3 tools/make_deepfake_dataset.py --adet 32 --cikti data/eval_deepfake
+arvis-pad/data/eval/
+arvis-pad/data/eval_deepfake/
+
+# Calisma ciktilari
+*.mp4
+*.avi
+outputs/
+model_free_debug/
+
+# Kurum ici sunum ve dokumanlar bu depoya girmez
+*.pptx
+*.docx
+~$*
+
+# Isletim sistemi / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

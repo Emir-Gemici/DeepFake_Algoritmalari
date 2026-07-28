@@ -1,0 +1,1551 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>arvis-pad · canlı sunum saldırısı demosu</title>
+<style>
+/* ---------------------------------------------------------------
+   arvis-pad — tarayıcı demosu
+   Palet ve tipografi `moire-sunum.html` ile aynı:
+   mürekkep / kireç kağıt / bakır / patina
+   --------------------------------------------------------------- */
+:root{
+  --bg:#EDF0EE;
+  --bg-2:#E4E9E7;
+  --surface:#F7F9F8;
+  --text:#0F1E22;
+  --muted:#5C6E70;
+  --line:#C8D2D0;
+  --line-soft:#DCE3E1;
+  --accent:#A5522A;
+  --accent-2:#2F6F68;
+  --c-paper:#EDF0EE;
+  --c-ink:#0F1E22;
+  --shadow:0 1px 2px rgba(15,30,34,.06), 0 8px 24px -16px rgba(15,30,34,.35);
+
+  --font-display:"Palatino Linotype","Book Antiqua",Palatino,"Iowan Old Style",Georgia,serif;
+  --font-body:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;
+  --font-mono:Consolas,"Cascadia Mono",ui-monospace,"SF Mono",Menlo,monospace;
+
+  --fs-body:1rem;
+  --fs-sm:.8125rem;
+  --fs-xs:.6875rem;
+
+  --pad:clamp(.9rem,2vw,1.8rem);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#0A1418; --bg-2:#071013; --surface:#101F25;
+    --text:#E2EAE8; --muted:#8CA1A3; --line:#22383F; --line-soft:#182C32;
+    --accent:#D07C4A; --accent-2:#62A79C;
+    --c-paper:#08151A; --c-ink:#B9CBC7;
+    --shadow:0 1px 2px rgba(0,0,0,.4), 0 10px 30px -18px rgba(0,0,0,.9);
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0A1418; --bg-2:#071013; --surface:#101F25;
+  --text:#E2EAE8; --muted:#8CA1A3; --line:#22383F; --line-soft:#182C32;
+  --accent:#D07C4A; --accent-2:#62A79C;
+  --c-paper:#08151A; --c-ink:#B9CBC7;
+  --shadow:0 1px 2px rgba(0,0,0,.4), 0 10px 30px -18px rgba(0,0,0,.9);
+}
+:root[data-theme="light"]{
+  --bg:#EDF0EE; --bg-2:#E4E9E7; --surface:#F7F9F8;
+  --text:#0F1E22; --muted:#5C6E70; --line:#C8D2D0; --line-soft:#DCE3E1;
+  --accent:#A5522A; --accent-2:#2F6F68;
+  --c-paper:#EDF0EE; --c-ink:#0F1E22;
+  --shadow:0 1px 2px rgba(15,30,34,.06), 0 8px 24px -16px rgba(15,30,34,.35);
+}
+
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--bg); color:var(--text);
+  font-family:var(--font-body); font-size:var(--fs-body); line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+}
+h1,h2,h3{font-family:var(--font-display); font-weight:400; margin:0}
+p{margin:0}
+button{font:inherit}
+
+.eyebrow{
+  font-family:var(--font-mono); font-size:var(--fs-xs); letter-spacing:.2em;
+  text-transform:uppercase; color:var(--accent);
+}
+.tbtn{
+  font-family:var(--font-mono); font-size:var(--fs-xs); letter-spacing:.08em;
+  text-transform:uppercase; color:var(--muted);
+  background:var(--surface); border:1px solid var(--line); border-radius:2px;
+  padding:.35rem .55rem; cursor:pointer;
+}
+.tbtn:hover{color:var(--text); border-color:var(--accent)}
+.tbtn[aria-pressed="true"]{background:var(--accent); border-color:var(--accent); color:#fff}
+.tbtn:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+
+/* --- üst şerit ------------------------------------------------------ */
+.ust{
+  display:flex; flex-wrap:wrap; gap:1rem; align-items:flex-end;
+  justify-content:space-between;
+  padding:var(--pad) var(--pad) .75rem;
+  border-bottom:1px solid var(--line-soft);
+}
+.ust h1{font-size:1.45rem; line-height:1.1; letter-spacing:-.01em}
+.ust h1 .surum{
+  font-family:var(--font-mono); font-size:var(--fs-xs); letter-spacing:.12em;
+  text-transform:uppercase; color:var(--muted); margin-left:.6rem;
+}
+.seg{display:flex; flex-wrap:wrap; gap:.3rem}
+.seg button{
+  font-family:var(--font-mono); font-size:var(--fs-xs); letter-spacing:.08em;
+  text-transform:uppercase; padding:.4rem .55rem; cursor:pointer;
+  background:transparent; color:var(--muted);
+  border:1px solid var(--line); border-radius:2px;
+}
+.seg button[aria-pressed="true"]{background:var(--accent); border-color:var(--accent); color:#fff}
+.seg button:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+.arac-cubugu{display:flex; gap:.35rem; align-items:center; flex-wrap:wrap}
+
+/* --- ana ızgara ----------------------------------------------------- */
+.izgara{
+  display:grid; gap:var(--pad);
+  grid-template-columns:minmax(0,1.32fr) minmax(310px,.68fr);
+  padding:var(--pad);
+  align-items:start;
+}
+@media (max-width:1000px){ .izgara{grid-template-columns:minmax(0,1fr)} }
+
+.sol{display:grid; gap:.7rem; min-width:0}
+.sag{display:grid; gap:.7rem; min-width:0}
+
+.sahne{
+  position:relative; aspect-ratio:4/3; max-height:52vh;
+  border:1px solid var(--line); background:var(--c-paper);
+  border-radius:2px; overflow:hidden; box-shadow:var(--shadow);
+}
+.sahne canvas{display:block; width:100%; height:100%}
+
+/* risk rozeti — sahnenin üstünde, uzaktan okunur */
+.rozet{
+  position:absolute; left:0; top:0; display:flex; align-items:baseline; gap:.7rem;
+  padding:.5rem .8rem; background:rgba(15,30,34,.72); color:#F2F5F3;
+  border-bottom-right-radius:2px; backdrop-filter:blur(4px);
+}
+.rozet .etiket{
+  font-family:var(--font-mono); font-size:var(--fs-xs); letter-spacing:.18em;
+  text-transform:uppercase;
+}
+.rozet .skor{
+  font-family:var(--font-display); font-size:2.1rem; line-height:1;
+  font-variant-numeric:tabular-nums;
+}
+.rozet .karar{
+  font-family:var(--font-mono); font-size:var(--fs-xs); letter-spacing:.1em;
+  color:#CBD6D2; text-transform:uppercase;
+}
+.sahne-alt{
+  position:absolute; left:0; right:0; bottom:0;
+  display:flex; justify-content:space-between; align-items:center; gap:.6rem;
+  padding:.4rem .6rem; background:rgba(15,30,34,.62); color:#CBD6D2;
+  font-family:var(--font-mono); font-size:var(--fs-xs); letter-spacing:.06em;
+}
+.sahne-alt .tbtn{background:transparent; color:#CBD6D2; border-color:rgba(242,245,243,.3)}
+.sahne-alt .tbtn[aria-pressed="true"]{background:var(--accent); border-color:var(--accent); color:#fff}
+
+/* --- ipucu şeridi --------------------------------------------------- */
+.ipucu{
+  display:flex; align-items:center; gap:.7rem;
+  border:1px solid var(--accent); border-left-width:3px; border-radius:2px;
+  background:color-mix(in srgb, var(--accent) 8%, var(--surface));
+  padding:.55rem .8rem; font-size:var(--fs-sm);
+}
+.ipucu .isaret{
+  font-family:var(--font-mono); font-size:var(--fs-xs); letter-spacing:.16em;
+  text-transform:uppercase; color:var(--accent); white-space:nowrap;
+}
+
+/* --- paneller ------------------------------------------------------- */
+.panel{
+  background:var(--surface); border:1px solid var(--line); border-radius:2px;
+  padding:.75rem .85rem; display:grid; gap:.6rem; align-content:start;
+}
+.panel h3{
+  font-family:var(--font-mono); font-size:var(--fs-xs); font-weight:600;
+  letter-spacing:.18em; text-transform:uppercase; color:var(--muted);
+}
+.readout{
+  display:grid; gap:.28rem; font-family:var(--font-mono); font-size:var(--fs-sm);
+  font-variant-numeric:tabular-nums;
+}
+.readout div{display:flex; justify-content:space-between; gap:1rem}
+.readout .k{color:var(--muted)}
+.readout .v{color:var(--text)}
+.readout .v.hi{color:var(--accent)}
+
+/* risk paneli */
+.risk-ust{display:flex; align-items:baseline; justify-content:space-between; gap:.6rem}
+.risk-sayi{font-family:var(--font-display); font-size:3.1rem; line-height:.95; font-variant-numeric:tabular-nums}
+.risk-sonuc{font-family:var(--font-mono); font-size:var(--fs-xs); letter-spacing:.16em; text-transform:uppercase}
+.risk-cizgi{position:relative; height:10px; border:1px solid var(--line); background:var(--bg-2); border-radius:2px; overflow:hidden}
+.risk-cizgi .dolgu{position:absolute; inset:0 auto 0 0; width:0%; background:var(--accent-2); transition:width .18s linear, background .3s ease}
+.risk-cizgi .esik{position:absolute; top:0; bottom:0; width:1px; background:var(--line)}
+.risk-alt{display:flex; justify-content:space-between; font-family:var(--font-mono); font-size:var(--fs-xs); color:var(--muted); letter-spacing:.06em}
+
+/* spektrum */
+.spektrum-kutu{
+  border:1px solid var(--line); background:var(--c-paper); border-radius:2px;
+  aspect-ratio:1/1; overflow:hidden;
+}
+.spektrum-kutu canvas{display:block; width:100%; height:100%; image-rendering:auto}
+
+/* kanal çubukları */
+.kanal{display:grid; gap:.22rem; padding:.3rem 0; border-top:1px solid var(--line-soft)}
+.kanal:first-child{border-top:0}
+.kanal-ust{display:flex; justify-content:space-between; align-items:baseline; gap:.6rem}
+.kanal-ad{font-size:var(--fs-sm)}
+.kanal-ad .agirlik{font-family:var(--font-mono); font-size:var(--fs-xs); color:var(--muted); margin-left:.35rem}
+.kanal-deger{font-family:var(--font-mono); font-size:var(--fs-sm); color:var(--accent); font-variant-numeric:tabular-nums}
+.kanal-cubuk{height:7px; background:var(--bg-2); border:1px solid var(--line-soft); border-radius:1px; overflow:hidden; position:relative}
+.kanal-cubuk .dolgu{position:absolute; inset:0 auto 0 0; width:0%; background:var(--accent); transition:width .18s linear}
+.kanal-guven{font-family:var(--font-mono); font-size:var(--fs-xs); color:var(--muted); letter-spacing:.06em}
+.kanal.pasif{opacity:.42}
+
+/* kanıtlar */
+.kanitlar{
+  border:1px solid var(--line); border-radius:2px; background:var(--surface);
+  padding:.65rem .85rem; display:grid; gap:.35rem; min-height:6.5rem; align-content:start;
+}
+.kanitlar h3{
+  font-family:var(--font-mono); font-size:var(--fs-xs); font-weight:600;
+  letter-spacing:.18em; text-transform:uppercase; color:var(--muted); margin-bottom:.15rem;
+}
+.kanit{font-size:var(--fs-sm); display:flex; gap:.6rem; align-items:baseline}
+.kanit .kanal-etiket{
+  font-family:var(--font-mono); font-size:var(--fs-xs); letter-spacing:.1em;
+  text-transform:uppercase; color:var(--accent-2); white-space:nowrap; min-width:9.5rem;
+}
+.kanit .metin{color:var(--text)}
+
+/* alt bilgi / tanılama */
+footer{
+  display:flex; flex-wrap:wrap; gap:.6rem 1.4rem; justify-content:space-between;
+  padding:.5rem var(--pad) 1.2rem; border-top:1px solid var(--line-soft);
+  font-family:var(--font-mono); font-size:var(--fs-xs); color:var(--muted);
+  letter-spacing:.06em;
+}
+footer .hata{color:var(--accent); font-weight:600}
+footer .gecti{color:var(--accent-2)}
+kbd{
+  font-family:var(--font-mono); font-size:var(--fs-xs); border:1px solid var(--line);
+  border-bottom-width:2px; border-radius:3px; padding:.05em .35em; background:var(--bg-2); color:var(--text);
+}
+</style>
+</head>
+<body>
+
+<header class="ust">
+  <div>
+    <span class="eyebrow">ArVis DeepTech/AI 2026 · Grup 1 · Sunum saldırısı tespiti</span>
+    <h1>arvis-pad<span class="surum">canlı tarayıcı demosu · model 0.3.0</span></h1>
+  </div>
+  <div class="arac-cubugu">
+    <div class="seg" id="seg-kaynak">
+      <button type="button" data-k="kamera" aria-pressed="false">kamera</button>
+      <button type="button" data-k="sentetik-ekran" aria-pressed="false">örnek desen üret</button>
+      <button type="button" data-k="sentetik-temiz" aria-pressed="false">örnek: temiz yüz</button>
+      <button type="button" data-k="dosya" aria-pressed="false">dosya yükle…</button>
+    </div>
+    <button class="tbtn" id="btn-tema" type="button">tema</button>
+    <button class="tbtn" id="btn-tam" type="button">tam ekran</button>
+    <input type="file" id="dosya-girdi" accept="image/*,video/*" style="display:none">
+  </div>
+</header>
+
+<main class="izgara">
+  <section class="sol">
+    <div class="sahne">
+      <canvas id="c-sahne"></canvas>
+      <div class="rozet">
+        <span class="skor" id="rozet-skor">0</span>
+        <span>
+          <span class="etiket" id="rozet-etiket">HAZIRLANIYOR</span><br>
+          <span class="karar" id="rozet-karar">—</span>
+        </span>
+      </div>
+      <div class="sahne-alt">
+        <span id="kaynak-etiket">kaynak hazırlanıyor…</span>
+        <span>
+          <button class="tbtn" id="btn-isi" type="button" aria-pressed="true">ısı haritası (H)</button>
+          <button class="tbtn" id="btn-durdur" type="button" aria-pressed="false">duraklat (boşluk)</button>
+        </span>
+      </div>
+    </div>
+
+    <div class="ipucu">
+      <span class="isaret">sunum ipucu</span>
+      <span>Telefonunuzdaki bir yüz fotoğrafını kameraya tutun — moiré tepesi ve risk skoru yükselecek.</span>
+    </div>
+
+    <div class="kanitlar">
+      <h3>Kanıt</h3>
+      <div id="kanitlar"></div>
+    </div>
+  </section>
+
+  <aside class="sag">
+    <div class="panel">
+      <h3>Risk skoru · EMA yumuşatılmış</h3>
+      <div class="risk-ust">
+        <span class="risk-sayi" id="risk-sayi">0</span>
+        <span style="text-align:right">
+          <span class="risk-sonuc" id="risk-sonuc">GERÇEK</span><br>
+          <span class="kanal-guven" id="risk-karar">KABUL</span>
+        </span>
+      </div>
+      <div class="risk-cizgi">
+        <div class="dolgu" id="risk-dolgu"></div>
+        <div class="esik" style="left:35%"></div>
+        <div class="esik" style="left:65%"></div>
+      </div>
+      <div class="risk-alt"><span>0 · gerçek</span><span>35 · şüpheli</span><span>65 · yüksek risk</span></div>
+      <div class="readout">
+        <div><span class="k">olası saldırı türü</span><span class="v hi" id="ro-saldiri">yok</span></div>
+        <div><span class="k">füzyon güveni</span><span class="v" id="ro-guven">0,00</span></div>
+        <div><span class="k">anlık ham skor</span><span class="v" id="ro-ham">0,0</span></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>Moiré spektrumu · log |F|, radyal zemin çıkarılmış</h3>
+      <div class="spektrum-kutu"><canvas id="c-spektrum" width="256" height="256"></canvas></div>
+      <div class="readout">
+        <div><span class="k">tepe frekansı</span><span class="v hi" id="ro-frek">—</span></div>
+        <div><span class="k">moiré periyodu</span><span class="v" id="ro-periyot">—</span></div>
+        <div><span class="k">tepe z-skoru</span><span class="v hi" id="ro-z">—</span></div>
+        <div><span class="k">bant enerji oranı</span><span class="v" id="ro-bant">—</span></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>Kanallar · ağırlıklı katkı</h3>
+      <div id="kanallar"></div>
+    </div>
+  </aside>
+</main>
+
+<footer>
+  <span id="tani-durum">başlatılıyor…</span>
+  <span id="tani-oztest">öz-test: bekliyor</span>
+  <span id="tani-perf">—</span>
+  <span><kbd>boşluk</kbd> duraklat · <kbd>H</kbd> ısı haritası · <kbd>T</kbd> tema · <kbd>F</kbd> tam ekran</span>
+</footer>
+
+<script>
+(function(){
+"use strict";
+
+/* =================================================================
+   0) Tanılama — sayfadaki her JS hatası ekranda görünür olsun.
+      Sunumda (ve headless ekran görüntüsünde) sessiz hata olmamalı.
+   ================================================================= */
+const elDurum   = document.getElementById("tani-durum");
+const elOzTest  = document.getElementById("tani-oztest");
+const elPerf    = document.getElementById("tani-perf");
+let hataSayisi = 0;
+
+function durum(metin){ elDurum.textContent = metin; }
+function hataBildir(metin){
+  hataSayisi++;
+  elDurum.innerHTML = '<span class="hata">JS HATASI (' + hataSayisi + '): ' +
+    String(metin).replace(/</g, "&lt;").slice(0, 160) + "</span>";
+}
+window.addEventListener("error", e => hataBildir(e.message + " @" + (e.lineno || "?")));
+window.addEventListener("unhandledrejection", e => hataBildir("söz reddi: " + (e.reason && e.reason.message || e.reason)));
+
+/* =================================================================
+   1) EŞİKLER — hepsi adlandırılmış sabit, gerekçesiyle birlikte.
+      (Python motorundaki kanallarla aynı mantık, aynı ölçek.)
+   ================================================================= */
+const N_PENCERE      = 256;   // analiz penceresi kenarı (2'nin kuvveti olmalı: radix-2 FFT)
+const AGIR_PERIYOT   = 2;     // FFT + ısı haritası her 2. karede — 30 fps'te bile rahat
+
+// Moiré bandı: ekran piksel ızgarası ile kamera örgüsünün vurusu tipik olarak
+// 2–17 piksel periyotta belirir. f = 1/D olduğundan bant 0.06 … 0.45 çevrim/piksel.
+// Alt sınır görüntüye sığmayan aydınlatma gradyanlarını, üst sınır Nyquist'e
+// yapışan sensör gürültüsünü dışarıda bırakır.
+const MOIRE_F_ALT    = 0.06;
+const MOIRE_F_UST    = 0.45;
+// Radyal zemine göre tepe z-skoru: doğal yüz dokusunda 1/f spektrumu düzgündür,
+// yapay periyodik kaynak (ekran/tram) bant içinde dar bir tepe bırakır.
+// AMPİRİK KALİBRASYON: tepenin kendisi bandın std'sini de büyüttüğü için z
+// pratikte ~4.3'te doyar (güçlü moiréde bile). Bu yüzden eşik erişilebilir
+// aralığın (temiz yüz ~1.5, güçlü moiré ~4.3) ortasına çekildi; ayrıca doymayan
+// ve daha iyi ayıran BANT ENERJİSİ terimine skorda daha çok ağırlık verildi.
+const MOIRE_Z_ESIK   = 3.2;
+const MOIRE_Z_KESKIN = 1.4;
+const MOIRE_BANT_ESIK   = 0.22;  // bant enerjisinin toplam enerjiye oranı
+const MOIRE_BANT_KESKIN = 16.0;
+const MOIRE_ISI_YARICAP = 0.045; // ısı haritası için tepe çevresindeki disk (çevrim/piksel)
+
+// Keskinlik: Laplasyen varyansı (0..255 ölçeğinde). Ucuz baskı/fotoğraf
+// yeniden çekiminde yüksek frekanslar iki kez alçak geçirenden geçer.
+const LAP_VAR_ESIK   = 70.0;
+const LAP_VAR_KESKIN = 0.045;
+// Blok bazlı değişim katsayısı: gerçek 3B yüzde burun keskin, arka plan bulanıktır
+// (CV yüksek). Düz bir yüzey — poster, ekran — tek düzlemde olduğu için CV düşer.
+const BLOK_CV_ESIK   = 0.55;
+const BLOK_CV_KESKIN = 6.0;
+
+// Parlama: cam/parlak kağıt yüzeyde doygunluğu düşük, parlaklığı yüksek
+// (renksiz beyaz) aynasal lekeler oluşur; ten yüzeyinde bu oran binde birlerdedir.
+const PARLAMA_V_ESIK = 0.90;
+const PARLAMA_S_ESIK = 0.15;
+const PARLAMA_ORAN_ESIK   = 0.015;
+const PARLAMA_ORAN_KESKIN = 320.0;
+// Ekranın kendi dinamik aralığı kameraya ikinci kez girdiğinde sıkışır.
+const DINAMIK_ESIK   = 0.45;
+const DINAMIK_KESKIN = 9.0;
+
+// Renk: baskıda doygunluk dağılımı daralır, LCD panelde mavi kanal öne çıkar.
+const SAT_STD_ESIK   = 0.09;
+const SAT_STD_KESKIN = 45.0;
+const BR_ORAN_ESIK   = 1.00;
+const BR_ORAN_KESKIN = 7.0;
+
+// Zamansal titreme: ekran tazeleme frekansı ile kamera pozlaması arasındaki
+// vuru, kare parlaklığı serisinde yüksek frekanslı (f > 0.25 çevrim/kare) enerji bırakır.
+const TITREME_F_ALT  = 0.25;
+const TITREME_ESIK   = 0.34;
+const TITREME_KESKIN = 12.0;
+const TITREME_MIN_KARE = 16;   // bu sayının altında güven düşer
+const TITREME_TAM_KARE = 48;   // bu sayıdan sonra güven tam
+
+// Füzyon
+const EMA_ALFA   = 0.16;       // yumuşatma: sunumda skor zıplamasın ama gecikmesin de
+const RISK_SUPHE = 35.0;
+const RISK_YUKSEK= 65.0;
+
+/* Python tarafındaki sabitlerin birebir karşılığı (pad/types.py) */
+const SONUC = {gercek:"GERÇEK", supheli:"ŞÜPHELİ", yuksek:"YÜKSEK RİSK"};
+const KARAR = {kabul:"KABUL", incele:"İNSAN İNCELEMESİ", red:"RED"};
+const SALDIRI = {
+  yok:"yok",
+  ekran:"video_replay_ekran",
+  baski:"poster_baski",
+  belirsiz:"belirsiz"
+};
+
+const KANALLAR = [
+  {ad:"moire",     etiket:"Moiré / ekran ızgarası",   agirlik:0.40, ipucu:SALDIRI.ekran},
+  {ad:"titreme",   etiket:"Zamansal titreme",         agirlik:0.18, ipucu:SALDIRI.ekran},
+  {ad:"keskinlik", etiket:"Keskinlik dağılımı",       agirlik:0.16, ipucu:SALDIRI.baski},
+  {ad:"parlama",   etiket:"Parlama / dinamik aralık", agirlik:0.14, ipucu:SALDIRI.baski},
+  {ad:"renk",      etiket:"Renk istatistiği",         agirlik:0.12, ipucu:SALDIRI.baski}
+];
+
+/* =================================================================
+   2) Küçük yardımcılar
+   ================================================================= */
+function kis(x, a, b){ return x < a ? a : (x > b ? b : x); }
+
+/** Ham ölçümü 0..1 saldırı skoruna çevirir; `esik` değerinde 0.5 verir.
+ *  (pad/io_utils.py:sigmoid_esik ile aynı tanım.) */
+function sigmoidEsik(deger, esik, keskinlik){
+  const z = kis((deger - esik) * keskinlik, -60, 60);
+  return 1 / (1 + Math.exp(-z));
+}
+/** Eşiğin ALTINA düştükçe artan skor (bulanıklık, düşük CV, dar dinamik aralık). */
+function sigmoidAlt(deger, esik, keskinlik){
+  return sigmoidEsik(-deger, -esik, keskinlik);
+}
+function sayi(x, basamak){
+  if(!isFinite(x)) return "—";
+  return x.toFixed(basamak === undefined ? 2 : basamak).replace(".", ",");
+}
+
+/* =================================================================
+   3) KENDİ FFT'MİZ — iteratif radix-2 Cooley–Tukey, yerinde.
+      2B dönüşüm satır-sütun ayrıştırmasıyla yapılır:
+      F(u,v) = Σ_y e^{-2πi vy/N} [ Σ_x f(x,y) e^{-2πi ux/N} ]
+      Yani önce her satırın 1B FFT'si, sonra her sütunun 1B FFT'si.
+      Bit-ters çevirme tablosu ve twiddle katsayıları N başına bir kez üretilir.
+   ================================================================= */
+const fftPlanlari = new Map();
+function fftPlan(n){
+  let p = fftPlanlari.get(n);
+  if(p) return p;
+  const seviye = Math.round(Math.log2(n));
+  if((1 << seviye) !== n) throw new Error("FFT uzunluğu 2'nin kuvveti olmalı: " + n);
+  const ters = new Uint32Array(n);
+  for(let i = 0; i < n; i++){
+    let x = i, r = 0;
+    for(let j = 0; j < seviye; j++){ r = (r << 1) | (x & 1); x >>= 1; }
+    ters[i] = r;
+  }
+  const kos = new Float64Array(n >> 1), sin = new Float64Array(n >> 1);
+  for(let i = 0; i < (n >> 1); i++){
+    kos[i] = Math.cos(2 * Math.PI * i / n);
+    sin[i] = Math.sin(2 * Math.PI * i / n);
+  }
+  p = {n:n, ters:ters, kos:kos, sin:sin};
+  fftPlanlari.set(n, p);
+  return p;
+}
+
+/** Yerinde 1B FFT. `off`/`adim` sayesinde aynı işlev hem satır hem sütun için kullanılır. */
+function fft1d(re, im, off, adim, n, tersMi){
+  const p = fftPlan(n), tb = p.ters, kos = p.kos, sn = p.sin;
+  for(let i = 0; i < n; i++){
+    const j = tb[i];
+    if(j > i){
+      const a = off + i * adim, b = off + j * adim;
+      let t = re[a]; re[a] = re[b]; re[b] = t;
+      t = im[a]; im[a] = im[b]; im[b] = t;
+    }
+  }
+  for(let boy = 2; boy <= n; boy <<= 1){
+    const yari = boy >> 1, sicrama = n / boy;
+    for(let i = 0; i < n; i += boy){
+      for(let j = i, k = 0; j < i + yari; j++, k += sicrama){
+        const a = off + j * adim, b = off + (j + yari) * adim;
+        const c = kos[k], s = tersMi ? sn[k] : -sn[k];
+        const tr = re[b] * c - im[b] * s;
+        const ti = re[b] * s + im[b] * c;
+        re[b] = re[a] - tr; im[b] = im[a] - ti;
+        re[a] += tr;        im[a] += ti;
+      }
+    }
+  }
+  if(tersMi){
+    for(let i = 0; i < n; i++){ const a = off + i * adim; re[a] /= n; im[a] /= n; }
+  }
+}
+
+/** Yerinde 2B FFT (satır-major, n×n). tersMi=true iken 1/N² normalizasyonu içerir. */
+function fft2d(re, im, n, tersMi){
+  for(let y = 0; y < n; y++) fft1d(re, im, y * n, 1, n, tersMi);   // satırlar
+  for(let x = 0; x < n; x++) fft1d(re, im, x,     n, n, tersMi);   // sütunlar
+}
+
+/** Frekans indisini işaretli hâle getirir: 0..n-1  ->  -n/2..n/2-1 */
+function frekIndis(i, n){ return i <= (n >> 1) ? i : i - n; }
+
+/* =================================================================
+   4) MOİRÉ KANALI
+      Merkez N×N pencere -> ortalama çıkarma -> 2B Hanning -> FFT ->
+      radyal zemin (whitening) -> banttaki en güçlü tepe ve z-skoru.
+      Isı haritası: tepe çevresindeki disk dışında her şey sıfırlanıp
+      ters FFT alınır; sonucun zarfı moiré'nin uzamsal dağılımıdır.
+   ================================================================= */
+const moireDurum = {
+  re:null, im:null, mag:null, z:null, isi:null, n:0,
+  hanning:null, halkaBin:null,
+  zTepe:0, fTepe:0, periyot:0, bantOran:0, tepeX:0, tepeY:0, gecerli:false
+};
+
+function moireTamponHazirla(n){
+  if(moireDurum.n === n) return;
+  moireDurum.n = n;
+  moireDurum.re = new Float64Array(n * n);
+  moireDurum.im = new Float64Array(n * n);
+  moireDurum.mag = new Float64Array(n * n);
+  moireDurum.z = new Float64Array(n * n);
+  moireDurum.isi = new Float64Array(n * n);
+  // Ayrılabilir 2B Hanning penceresi: kenar süreksizliğinin ürettiği
+  // "artı" biçimli spektral sızıntıyı bastırır (yoksa sahte tepe okuruz).
+  const w = new Float64Array(n);
+  for(let i = 0; i < n; i++) w[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1));
+  moireDurum.hanning = w;
+  // Her frekans hücresinin radyal halka numarası (yarıçap, piksel biriminde).
+  const bin = new Int32Array(n * n);
+  for(let y = 0; y < n; y++){
+    const fy = frekIndis(y, n);
+    for(let x = 0; x < n; x++){
+      const fx = frekIndis(x, n);
+      bin[y * n + x] = Math.round(Math.sqrt(fx * fx + fy * fy));
+    }
+  }
+  moireDurum.halkaBin = bin;
+}
+
+/** Ayrılabilir kutu bulanıklaştırma — ısı haritası zarfı için (yarıçap piksel). */
+function kutuBulanik(kaynak, hedef, n, yaricap){
+  const gecici = new Float64Array(n * n);
+  const w = 2 * yaricap + 1;
+  for(let y = 0; y < n; y++){
+    let toplam = 0;
+    for(let x = -yaricap; x <= yaricap; x++) toplam += kaynak[y * n + kis(x, 0, n - 1)];
+    for(let x = 0; x < n; x++){
+      gecici[y * n + x] = toplam / w;
+      toplam -= kaynak[y * n + kis(x - yaricap, 0, n - 1)];
+      toplam += kaynak[y * n + kis(x + yaricap + 1, 0, n - 1)];
+    }
+  }
+  for(let x = 0; x < n; x++){
+    let toplam = 0;
+    for(let y = -yaricap; y <= yaricap; y++) toplam += gecici[kis(y, 0, n - 1) * n + x];
+    for(let y = 0; y < n; y++){
+      hedef[y * n + x] = toplam / w;
+      toplam -= gecici[kis(y - yaricap, 0, n - 1) * n + x];
+      toplam += gecici[kis(y + yaricap + 1, 0, n - 1) * n + x];
+    }
+  }
+}
+
+/**
+ * @param gri  Float64Array(n*n), 0..1 parlaklık
+ * @returns    {zTepe, fTepe, periyot, bantOran, tepeX, tepeY}
+ */
+function moireAnaliz(gri, n, isiUret){
+  moireTamponHazirla(n);
+  const d = moireDurum, re = d.re, im = d.im, w = d.hanning;
+
+  let ort = 0;
+  for(let i = 0; i < n * n; i++) ort += gri[i];
+  ort /= n * n;
+
+  for(let y = 0; y < n; y++){
+    const wy = w[y];
+    for(let x = 0; x < n; x++){
+      re[y * n + x] = (gri[y * n + x] - ort) * wy * w[x];
+      im[y * n + x] = 0;
+    }
+  }
+  fft2d(re, im, n, false);
+
+  // --- genlik ve radyal zemin istatistiği ---------------------------
+  const mag = d.mag, bin = d.halkaBin;
+  const halkaSayi = Math.ceil(n * 0.7072) + 2;
+  const sayac = new Float64Array(halkaSayi);
+  const top1 = new Float64Array(halkaSayi);
+  const top2 = new Float64Array(halkaSayi);
+  for(let i = 0; i < n * n; i++){
+    const m = Math.sqrt(re[i] * re[i] + im[i] * im[i]);
+    mag[i] = m;
+    const L = Math.log(m + 1e-12);
+    const b = bin[i];
+    if(b < halkaSayi){ sayac[b]++; top1[b] += L; top2[b] += L * L; }
+  }
+  const mu = new Float64Array(halkaSayi), sigma = new Float64Array(halkaSayi);
+  for(let b = 0; b < halkaSayi; b++){
+    if(sayac[b] < 8){ mu[b] = 0; sigma[b] = 1e9; continue; }   // istatistiği zayıf halka: susturulur
+    const m = top1[b] / sayac[b];
+    mu[b] = m;
+    sigma[b] = Math.sqrt(Math.max(top2[b] / sayac[b] - m * m, 1e-12));
+  }
+
+  // --- whitening: her hücre kendi halkasına göre kaç σ yukarıda? ----
+  const z = d.z;
+  for(let i = 0; i < n * n; i++){
+    const b = bin[i];
+    z[i] = b < halkaSayi ? (Math.log(mag[i] + 1e-12) - mu[b]) / Math.max(sigma[b], 1e-3) : 0;
+  }
+
+  // --- bantta en güçlü tepe (3×3 ortalamasıyla, tek piksel gürültüsü elenir)
+  const rAlt = MOIRE_F_ALT * n, rUst = MOIRE_F_UST * n;
+  let zTepe = -1e9, tx = 0, ty = 0, bantEnerji = 0, toplamEnerji = 0;
+  for(let y = 0; y < n; y++){
+    const fy = frekIndis(y, n);
+    for(let x = 0; x < n; x++){
+      const i = y * n + x;
+      const fx = frekIndis(x, n);
+      const r = Math.sqrt(fx * fx + fy * fy);
+      const g = mag[i] * mag[i];
+      if(r > 0.5) toplamEnerji += g;
+      if(r < rAlt || r > rUst) continue;
+      bantEnerji += g;
+      let s = 0;
+      for(let dy = -1; dy <= 1; dy++){
+        const yy = (y + dy + n) % n;
+        for(let dx = -1; dx <= 1; dx++) s += z[yy * n + ((x + dx + n) % n)];
+      }
+      s /= 9;
+      if(s > zTepe){ zTepe = s; tx = fx; ty = fy; }
+    }
+  }
+  const rTepe = Math.sqrt(tx * tx + ty * ty);
+  d.zTepe = zTepe;
+  d.fTepe = rTepe / n;
+  d.periyot = rTepe > 0 ? n / rTepe : Infinity;
+  d.bantOran = toplamEnerji > 0 ? bantEnerji / toplamEnerji : 0;
+  d.tepeX = tx; d.tepeY = ty;
+  d.gecerli = true;
+
+  // --- ısı haritası: tepe diski dışını sıfırla, ters FFT, zarfını al -
+  if(isiUret){
+    const R = MOIRE_ISI_YARICAP * n;
+    for(let y = 0; y < n; y++){
+      const fy = frekIndis(y, n);
+      for(let x = 0; x < n; x++){
+        const fx = frekIndis(x, n), i = y * n + x;
+        const d1 = Math.hypot(fx - tx, fy - ty);
+        const d2 = Math.hypot(fx + tx, fy + ty);   // eşlenik tepe: gerçek sinyal için zorunlu
+        if(d1 > R && d2 > R){ re[i] = 0; im[i] = 0; }
+      }
+    }
+    fft2d(re, im, n, true);
+    const ham = d.isi;
+    for(let i = 0; i < n * n; i++) ham[i] = Math.abs(re[i]);
+    // Bant geçiren çıktı salınımlıdır; moiré periyodu kadar bulanıklaştırıp zarfı buluruz.
+    const yaricap = Math.max(3, Math.min(16, Math.round(isFinite(d.periyot) ? d.periyot : 8)));
+    kutuBulanik(ham, ham, n, yaricap);
+    let mx = 0;
+    for(let i = 0; i < n * n; i++) if(ham[i] > mx) mx = ham[i];
+    if(mx > 1e-12) for(let i = 0; i < n * n; i++) ham[i] = Math.pow(ham[i] / mx, 0.75);
+    else ham.fill(0);
+  }
+  return d;
+}
+
+/* =================================================================
+   5) DİĞER KANALLAR — hepsi aynı N×N merkez penceresinden okur.
+   ================================================================= */
+const olcum = {
+  gri:null, n:0,
+  ortParlaklik:0, satOrt:0, satStd:0, brOran:0,
+  parlamaOran:0, dinamikAralik:0,
+  lapVar:0, blokCV:0
+};
+
+function pencereOlc(imgData, n){
+  if(olcum.n !== n){ olcum.n = n; olcum.gri = new Float64Array(n * n); }
+  const g = olcum.gri, veri = imgData.data;
+  const hist = new Uint32Array(256);
+  let topY = 0, topR = 0, topB = 0, topS = 0, topS2 = 0, parlak = 0;
+
+  for(let i = 0, p = 0; i < n * n; i++, p += 4){
+    const r = veri[p] / 255, gg = veri[p + 1] / 255, b = veri[p + 2] / 255;
+    const y = 0.299 * r + 0.587 * gg + 0.114 * b;   // Rec.601 parlaklık
+    g[i] = y;
+    hist[(y * 255) | 0]++;
+    topY += y; topR += r; topB += b;
+    const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
+    const s = mx > 1e-6 ? (mx - mn) / mx : 0;       // HSV doygunluğu
+    topS += s; topS2 += s * s;
+    if(mx > PARLAMA_V_ESIK && s < PARLAMA_S_ESIK) parlak++;
+  }
+  const adet = n * n;
+  olcum.ortParlaklik = topY / adet;
+  olcum.satOrt = topS / adet;
+  olcum.satStd = Math.sqrt(Math.max(topS2 / adet - olcum.satOrt * olcum.satOrt, 0));
+  olcum.brOran = topR > 1e-6 ? topB / topR : 0;
+  olcum.parlamaOran = parlak / adet;
+
+  // %1–%99 yüzdelikleri histogramdan (sıralama yok, her karede ucuz)
+  const alt = adet * 0.01, ust = adet * 0.99;
+  let kum = 0, p01 = 0, p99 = 255;
+  for(let i = 0; i < 256; i++){
+    kum += hist[i];
+    if(kum >= alt){ p01 = i; break; }
+  }
+  kum = 0;
+  for(let i = 0; i < 256; i++){
+    kum += hist[i];
+    if(kum >= ust){ p99 = i; break; }
+  }
+  olcum.dinamikAralik = (p99 - p01) / 255;
+
+  // --- Laplasyen varyansı (global) ve blok bazlı değişim katsayısı ---
+  const blok = n >= 256 ? 32 : 16;
+  const bAdet = n / blok;
+  const blokVar = new Float64Array(bAdet * bAdet);
+  let gTop = 0, gTop2 = 0, gSay = 0;
+  for(let by = 0; by < bAdet; by++){
+    for(let bx = 0; bx < bAdet; bx++){
+      let t = 0, t2 = 0, say = 0;
+      const y0 = Math.max(1, by * blok), y1 = Math.min(n - 1, (by + 1) * blok);
+      const x0 = Math.max(1, bx * blok), x1 = Math.min(n - 1, (bx + 1) * blok);
+      for(let y = y0; y < y1; y++){
+        for(let x = x0; x < x1; x++){
+          const i = y * n + x;
+          // 4-komşu Laplasyen, 0..255 ölçeğine taşınmış
+          const L = (4 * g[i] - g[i - 1] - g[i + 1] - g[i - n] - g[i + n]) * 255;
+          t += L; t2 += L * L; say++;
+        }
+      }
+      const m = say ? t / say : 0;
+      blokVar[by * bAdet + bx] = say ? Math.max(t2 / say - m * m, 0) : 0;
+      gTop += t; gTop2 += t2; gSay += say;
+    }
+  }
+  const gm = gSay ? gTop / gSay : 0;
+  olcum.lapVar = gSay ? Math.max(gTop2 / gSay - gm * gm, 0) : 0;
+  let bm = 0;
+  for(let i = 0; i < blokVar.length; i++) bm += blokVar[i];
+  bm /= blokVar.length;
+  let bv = 0;
+  for(let i = 0; i < blokVar.length; i++) bv += (blokVar[i] - bm) * (blokVar[i] - bm);
+  bv = Math.sqrt(bv / blokVar.length);
+  olcum.blokCV = bm > 1e-9 ? bv / bm : 0;
+  return olcum;
+}
+
+/* --- zamansal titreme: kare parlaklığı serisinin yüksek frekans enerjisi --- */
+const parlaklikSerisi = [];
+function titremeOlc(){
+  const s = parlaklikSerisi;
+  const sonuc = {oran:0, bagilStd:0, adet:s.length, uzunluk:0};
+  let L = 0;
+  if(s.length >= 64) L = 64; else if(s.length >= 32) L = 32; else if(s.length >= 16) L = 16;
+  if(L === 0) return sonuc;
+  sonuc.uzunluk = L;
+
+  const x = s.slice(s.length - L);
+  // Doğrusal trend (yavaş aydınlatma değişimi) çıkarılır — titreme değil, sahne kayması.
+  let sx = 0, sy = 0, sxx = 0, sxy = 0;
+  for(let i = 0; i < L; i++){ sx += i; sy += x[i]; sxx += i * i; sxy += i * x[i]; }
+  const payda = L * sxx - sx * sx;
+  const egim = Math.abs(payda) > 1e-9 ? (L * sxy - sx * sy) / payda : 0;
+  const kesme = (sy - egim * sx) / L;
+
+  const re = new Float64Array(L), im = new Float64Array(L);
+  let ort = 0, varyans = 0;
+  for(let i = 0; i < L; i++) ort += x[i];
+  ort /= L;
+  for(let i = 0; i < L; i++) varyans += (x[i] - ort) * (x[i] - ort);
+  sonuc.bagilStd = ort > 1e-6 ? Math.sqrt(varyans / L) / ort : 0;
+
+  for(let i = 0; i < L; i++){
+    const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (L - 1));
+    re[i] = (x[i] - (egim * i + kesme)) * w;
+  }
+  fft1d(re, im, 0, 1, L, false);
+
+  let toplam = 0, yuksek = 0;
+  for(let k = 1; k <= L / 2; k++){
+    const g = re[k] * re[k] + im[k] * im[k];
+    toplam += g;
+    if(k / L > TITREME_F_ALT) yuksek += g;
+  }
+  sonuc.oran = toplam > 1e-18 ? yuksek / toplam : 0;
+  return sonuc;
+}
+
+/* =================================================================
+   6) KANAL SONUÇLARI VE FÜZYON
+   ================================================================= */
+const sonuclar = {};
+KANALLAR.forEach(k => sonuclar[k.ad] = {skor:0, guven:0, kanit:"", olcumler:""});
+
+let riskEma = 0, riskHam = 0, ilkOlcum = true;
+
+function kanallariHesapla(agirKare, kaynakTuru, kontrast, n){
+  const geometriGuven = (n >= 256 ? 1.0 : 0.7) * kis(kontrast / 0.05, 0, 1);
+
+  // --- moiré ---
+  if(agirKare && moireDurum.gecerli){
+    const d = moireDurum;
+    const skor = 0.55 * sigmoidEsik(d.zTepe, MOIRE_Z_ESIK, MOIRE_Z_KESKIN)
+               + 0.45 * sigmoidEsik(d.bantOran, MOIRE_BANT_ESIK, MOIRE_BANT_KESKIN);
+    sonuclar.moire.skor = skor;
+    sonuclar.moire.guven = geometriGuven;
+    sonuclar.moire.kanit = "Merkez " + n + "×" + n + " penceresinde " + sayi(d.fTepe, 3) +
+      " çevrim/piksel (periyot ≈ " + sayi(d.periyot, 1) + " px) tepesi; radyal zemine göre z = " +
+      sayi(d.zTepe, 1) + " σ, bant enerji oranı " + sayi(100 * d.bantOran, 1) + "%.";
+    sonuclar.moire.olcumler = "z=" + sayi(d.zTepe, 1) + " · f=" + sayi(d.fTepe, 3);
+  }
+
+  // --- keskinlik ---
+  {
+    const bulanik = sigmoidAlt(olcum.lapVar, LAP_VAR_ESIK, LAP_VAR_KESKIN);
+    const duz = sigmoidAlt(olcum.blokCV, BLOK_CV_ESIK, BLOK_CV_KESKIN);
+    sonuclar.keskinlik.skor = 0.45 * bulanik + 0.55 * duz;
+    sonuclar.keskinlik.guven = geometriGuven;
+    sonuclar.keskinlik.kanit = "Laplasyen varyansı " + sayi(olcum.lapVar, 1) + " (eşik " +
+      sayi(LAP_VAR_ESIK, 0) + "), blok bazlı değişim katsayısı " + sayi(olcum.blokCV, 2) +
+      " (eşik " + sayi(BLOK_CV_ESIK, 2) + ") — düşük CV tek düzlemli yüzey demektir.";
+    sonuclar.keskinlik.olcumler = "lapVar=" + sayi(olcum.lapVar, 0) + " · CV=" + sayi(olcum.blokCV, 2);
+  }
+
+  // --- parlama ---
+  {
+    const lekeler = sigmoidEsik(olcum.parlamaOran, PARLAMA_ORAN_ESIK, PARLAMA_ORAN_KESKIN);
+    const dar = sigmoidAlt(olcum.dinamikAralik, DINAMIK_ESIK, DINAMIK_KESKIN);
+    sonuclar.parlama.skor = 0.6 * lekeler + 0.4 * dar;
+    sonuclar.parlama.guven = geometriGuven;
+    sonuclar.parlama.kanit = "Aşırı parlak + düşük doygunluk piksel oranı %" +
+      sayi(100 * olcum.parlamaOran, 2) + " (eşik %" + sayi(100 * PARLAMA_ORAN_ESIK, 1) +
+      "), dinamik aralık " + sayi(olcum.dinamikAralik, 2) + ".";
+    sonuclar.parlama.olcumler = "parlama=%" + sayi(100 * olcum.parlamaOran, 2) +
+      " · aralık=" + sayi(olcum.dinamikAralik, 2);
+  }
+
+  // --- renk ---
+  {
+    const duzRenk = sigmoidAlt(olcum.satStd, SAT_STD_ESIK, SAT_STD_KESKIN);
+    const mavi = sigmoidEsik(olcum.brOran, BR_ORAN_ESIK, BR_ORAN_KESKIN);
+    sonuclar.renk.skor = 0.55 * duzRenk + 0.45 * mavi;
+    sonuclar.renk.guven = geometriGuven * 0.9;
+    sonuclar.renk.kanit = "Doygunluk standart sapması " + sayi(olcum.satStd, 3) + " (eşik " +
+      sayi(SAT_STD_ESIK, 2) + "), B/R oranı " + sayi(olcum.brOran, 2) +
+      " — 1,0 üstü değer panel aydınlatmasına işaret eder.";
+    sonuclar.renk.olcumler = "satStd=" + sayi(olcum.satStd, 3) + " · B/R=" + sayi(olcum.brOran, 2);
+  }
+
+  // --- zamansal titreme ---
+  {
+    const t = titremeOlc();
+    const durgun = kaynakTuru === "goruntu";
+    const skor = durgun ? 0 : sigmoidEsik(t.oran, TITREME_ESIK, TITREME_KESKIN);
+    let guven = 0;
+    if(!durgun && t.uzunluk > 0){
+      guven = kis((t.adet - TITREME_MIN_KARE) / (TITREME_TAM_KARE - TITREME_MIN_KARE), 0, 1);
+      // Sinyal kuantalama gürültüsü seviyesindeyse yargıya varmayız.
+      guven *= kis(t.bagilStd / 0.0015, 0, 1);
+    }
+    sonuclar.titreme.skor = skor;
+    sonuclar.titreme.guven = guven;
+    sonuclar.titreme.kanit = durgun
+      ? "Durgun görüntü: zaman serisi yok, kanal karardan çıkarıldı (güven = 0)."
+      : "Son " + t.uzunluk + " karenin parlaklık serisinde f > " + sayi(TITREME_F_ALT, 2) +
+        " çevrim/kare enerji payı %" + sayi(100 * t.oran, 1) + ", bağıl salınım %" +
+        sayi(100 * t.bagilStd, 2) + ".";
+    sonuclar.titreme.olcumler = "yüksekF=%" + sayi(100 * t.oran, 0) + " · n=" + t.uzunluk;
+  }
+
+  // --- füzyon: güvenle ağırlıklandırılmış ortalama ---
+  let pay = 0, paydaAgirlik = 0, guvenToplam = 0, agirlikToplam = 0;
+  let enBuyukKatki = -1, baskinKanal = null;
+  for(const k of KANALLAR){
+    const s = sonuclar[k.ad];
+    const wc = k.agirlik * s.guven;
+    pay += wc * s.skor;
+    paydaAgirlik += wc;
+    guvenToplam += k.agirlik * s.guven;
+    agirlikToplam += k.agirlik;
+    const katki = wc * s.skor;
+    if(katki > enBuyukKatki){ enBuyukKatki = katki; baskinKanal = k; }
+  }
+  riskHam = paydaAgirlik > 1e-6 ? 100 * pay / paydaAgirlik : 0;
+  if(ilkOlcum){ riskEma = riskHam; ilkOlcum = false; }
+  else riskEma += EMA_ALFA * (riskHam - riskEma);
+
+  const fuzyonGuven = agirlikToplam > 0 ? guvenToplam / agirlikToplam : 0;
+  let sonuc = SONUC.gercek, karar = KARAR.kabul;
+  if(riskEma >= RISK_YUKSEK){ sonuc = SONUC.yuksek; karar = KARAR.red; }
+  else if(riskEma >= RISK_SUPHE){ sonuc = SONUC.supheli; karar = KARAR.incele; }
+
+  let saldiri = SALDIRI.yok;
+  if(riskEma >= RISK_SUPHE && baskinKanal){
+    saldiri = fuzyonGuven < 0.25 ? SALDIRI.belirsiz : baskinKanal.ipucu;
+  }
+  return {sonuc:sonuc, karar:karar, saldiri:saldiri, guven:fuzyonGuven, baskin:baskinKanal};
+}
+
+/* =================================================================
+   7) KAYNAKLAR — kamera / dosya / sentetik
+   ================================================================= */
+const video = document.createElement("video");
+video.muted = true; video.playsInline = true; video.autoplay = true; video.loop = true;
+const resim = new Image();
+
+const isCanvas = document.createElement("canvas");          // kaynağın ham çözünürlüğü
+const isCtx = isCanvas.getContext("2d", {willReadFrequently:true});
+
+let kaynak = {tur:"yok", etiket:"kaynak yok", w:0, h:0, hazir:false, akis:null};
+let sentetikKare = 0;
+
+function kaynakBoyut(w, h){
+  if(isCanvas.width !== w || isCanvas.height !== h){ isCanvas.width = w; isCanvas.height = h; }
+}
+
+/** Sentetik sahne: elips "yüz" + (ekran kipinde) iki ızgaranın vurusu = moiré. */
+function sentetikCiz(ekranMi){
+  const W = 512, H = 384;
+  kaynakBoyut(W, H);
+  const c = isCtx;
+  const t = sentetikKare;
+
+  // zemin
+  const zg = c.createLinearGradient(0, 0, 0, H);
+  zg.addColorStop(0, ekranMi ? "#20303c" : "#243230");
+  zg.addColorStop(1, ekranMi ? "#0d161c" : "#141d1c");
+  c.fillStyle = zg; c.fillRect(0, 0, W, H);
+
+  // yüz
+  const cx = W / 2, cy = H / 2 + 8, ry = 118, rx = 86;
+  const yg = c.createRadialGradient(cx - 24, cy - 40, 12, cx, cy, ry * 1.15);
+  yg.addColorStop(0, ekranMi ? "#e8c3a0" : "#f0cba7");
+  yg.addColorStop(0.62, ekranMi ? "#c08f6c" : "#d0996f");
+  yg.addColorStop(1, ekranMi ? "#5d4433" : "#6b4d38");
+  c.save(); c.translate(cx, cy); c.scale(rx / ry, 1);
+  c.beginPath(); c.arc(0, 0, ry, 0, Math.PI * 2); c.fillStyle = yg; c.fill(); c.restore();
+
+  // gözler, kaşlar, ağız — yüz olduğu uzaktan da anlaşılsın
+  c.fillStyle = "#2a2320";
+  [[-34, -26], [34, -26]].forEach(p => {
+    c.beginPath(); c.ellipse(cx + p[0], cy + p[1], 13, 7.5, 0, 0, Math.PI * 2); c.fill();
+  });
+  c.fillStyle = "#f4f6f4";
+  [[-34, -26], [34, -26]].forEach(p => {
+    c.beginPath(); c.ellipse(cx + p[0] - 3, cy + p[1] - 1.5, 4.5, 3.5, 0, 0, Math.PI * 2); c.fill();
+  });
+  c.strokeStyle = "#3a2f28"; c.lineWidth = 4; c.lineCap = "round";
+  c.beginPath(); c.moveTo(cx - 48, cy - 46); c.lineTo(cx - 20, cy - 51);
+  c.moveTo(cx + 20, cy - 51); c.lineTo(cx + 48, cy - 46); c.stroke();
+  c.beginPath(); c.moveTo(cx - 22, cy + 46); c.quadraticCurveTo(cx, cy + 58, cx + 22, cy + 46); c.stroke();
+  c.strokeStyle = "#8a6449"; c.lineWidth = 3;
+  c.beginPath(); c.moveTo(cx - 2, cy - 12); c.lineTo(cx - 8, cy + 20); c.lineTo(cx + 8, cy + 22); c.stroke();
+
+  if(ekranMi){
+    // panelin cam parlaması: doygunluğu düşük, parlaklığı yüksek bant
+    const pg = c.createLinearGradient(0, 0, W * 0.7, H);
+    pg.addColorStop(0.22, "rgba(255,255,255,0)");
+    pg.addColorStop(0.34, "rgba(255,255,255,0.42)");
+    pg.addColorStop(0.46, "rgba(255,255,255,0)");
+    c.fillStyle = pg; c.fillRect(0, 0, W, H);
+  }
+
+  // --- periyodik yapı: sadece merkez bölgede, piksel piksel ---------
+  const R = 320, x0 = ((W - R) >> 1), y0 = ((H - R) >> 1);
+  const img = c.getImageData(x0, y0, R, R);
+  const p = img.data;
+  // Ekran kipinde tazeleme ile pozlamanın vurusu: yüksek frekanslı parlaklık salınımı
+  const titre = ekranMi ? 1 + 0.055 * Math.cos(2 * Math.PI * 0.42 * t) : 1 + 0.02 * Math.sin(2 * Math.PI * 0.02 * t);
+  // İki ince ızgara (ekran subpiksel örgüsü) + bunların VURUSU olan baskın moiré.
+  // İnce ızgaralar f0=0.25 c/px, aralarında θ=25.7°; vuruları |k1−k2| ≈ 0.11 c/px'te.
+  // Ek olarak, gerçek ekran replay'inde görülen güçlü ve izole moiré bileşenini
+  // doğrudan dedektör bandının ortasına (fM=0.14 c/px ≈ 7 px periyot) yerleştiriyoruz;
+  // bu, FFT'de büyük ve keskin bir tepe üretir -> demo kendini kanıtlar.
+  const f0 = 0.25, a1 = 0.20, a2 = a1 + 25.7 * Math.PI / 180;
+  const k1x = f0 * Math.cos(a1), k1y = f0 * Math.sin(a1);
+  const k2x = f0 * Math.cos(a2), k2y = f0 * Math.sin(a2);
+  const fM = 0.14, aM = 0.34;                       // baskın moiré bileşeni
+  const mx = fM * Math.cos(aM), my = fM * Math.sin(aM);
+  const kayma = 0.35 * t;   // desen yavaşça kaysın: canlı olduğu görülsün
+  for(let y = 0; y < R; y++){
+    for(let x = 0; x < R; x++){
+      const i = (y * R + x) * 4;
+      let carpan = titre;
+      if(ekranMi){
+        const g1 = Math.cos(2 * Math.PI * (k1x * (x + kayma) + k1y * y));
+        const g2 = Math.cos(2 * Math.PI * (k2x * (x + kayma) + k2y * y));
+        const gM = Math.cos(2 * Math.PI * (mx * (x + kayma) + my * y));
+        carpan *= 1 + 0.55 * gM + 0.10 * g1 * g2;   // baskın moiré + ince örgü vurusu
+      }else{
+        carpan *= 1 + 0.018 * (Math.random() - 0.5);  // temiz kip: sadece sensör gürültüsü
+      }
+      p[i]     = kis(p[i] * carpan, 0, 255);
+      p[i + 1] = kis(p[i + 1] * carpan, 0, 255);
+      p[i + 2] = kis(p[i + 2] * carpan, 0, 255);
+    }
+  }
+  c.putImageData(img, x0, y0);
+  sentetikKare++;
+}
+
+function kaynakYakala(){
+  if(kaynak.tur === "sentetik-ekran"){ sentetikCiz(true); return true; }
+  if(kaynak.tur === "sentetik-temiz"){ sentetikCiz(false); return true; }
+  if(kaynak.tur === "kamera" || kaynak.tur === "video"){
+    if(video.readyState < 2 || !video.videoWidth) return false;
+    kaynakBoyut(video.videoWidth, video.videoHeight);
+    isCtx.drawImage(video, 0, 0);
+    return true;
+  }
+  if(kaynak.tur === "goruntu"){
+    if(!resim.naturalWidth) return false;
+    // Ölçekleme moiré'yi yok eder; büyük görüntüyü küçültmek yerine kırpıyoruz.
+    const w = Math.min(resim.naturalWidth, 960), h = Math.min(resim.naturalHeight, 720);
+    kaynakBoyut(w, h);
+    isCtx.drawImage(resim, (resim.naturalWidth - w) >> 1, (resim.naturalHeight - h) >> 1, w, h, 0, 0, w, h);
+    return true;
+  }
+  return false;
+}
+
+function kaynakSifirla(){
+  parlaklikSerisi.length = 0;
+  moireDurum.gecerli = false;
+  ilkOlcum = true;
+  riskEma = 0; riskHam = 0;
+  sentetikKare = 0;
+}
+
+function akisiKapat(){
+  if(kaynak.akis){ kaynak.akis.getTracks().forEach(t => t.stop()); kaynak.akis = null; }
+  video.srcObject = null;
+}
+
+function sentetigeGec(ekranMi, neden){
+  akisiKapat();
+  kaynakSifirla();
+  kaynak = {tur: ekranMi ? "sentetik-ekran" : "sentetik-temiz",
+            etiket: ekranMi ? "sentetik: ekran replay taklidi (moiré üretiliyor)"
+                            : "sentetik: temiz yüz (periyodik yapı yok)",
+            hazir:true, akis:null};
+  segGuncelle(kaynak.tur);
+  durum(neden || kaynak.etiket);
+}
+
+async function kamerayaGec(){
+  segGuncelle("kamera");
+  durum("kamera izni bekleniyor…");
+  try{
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+      throw new Error("getUserMedia yok (güvenli olmayan bağlam olabilir)");
+    const istek = navigator.mediaDevices.getUserMedia({
+      video:{width:{ideal:1280}, height:{ideal:720}, facingMode:"user"}, audio:false
+    });
+    // Sunumda izin kutusu açılmazsa demo asılı kalmasın.
+    const zamanAsimi = new Promise((_, red) => setTimeout(() => red(new Error("zaman aşımı")), 2500));
+    const akis = await Promise.race([istek, zamanAsimi]);
+    akisiKapat();
+    kaynakSifirla();
+    video.srcObject = akis;
+    await video.play().catch(() => {});
+    kaynak = {tur:"kamera", etiket:"kamera · canlı", hazir:true, akis:akis};
+    durum("kamera açık — telefondaki fotoğrafı kameraya tutun");
+  }catch(err){
+    sentetigeGec(true, "kamera açılamadı (" + (err && err.message ? err.message : err) +
+                       ") → sentetik moiré deseni ile devam ediliyor");
+  }
+}
+
+function dosyaYukle(dosya){
+  const okuyucu = new FileReader();
+  okuyucu.onload = () => {
+    akisiKapat();
+    kaynakSifirla();
+    const veri = okuyucu.result;
+    if(dosya.type.indexOf("video") === 0){
+      video.srcObject = null;
+      video.src = veri;
+      video.play().catch(() => {});
+      kaynak = {tur:"video", etiket:"dosya · " + dosya.name, hazir:true, akis:null};
+    }else{
+      resim.src = veri;
+      kaynak = {tur:"goruntu", etiket:"dosya · " + dosya.name, hazir:true, akis:null};
+    }
+    segGuncelle("dosya");
+    durum("dosya yüklendi: " + dosya.name);
+  };
+  okuyucu.onerror = () => hataBildir("dosya okunamadı");
+  // data: URL kullanıyoruz — file:// sayfasında blob URL tuvali kirletebiliyor.
+  okuyucu.readAsDataURL(dosya);
+}
+
+function segGuncelle(tur){
+  document.querySelectorAll("#seg-kaynak button").forEach(b => {
+    b.setAttribute("aria-pressed", String(b.dataset.k === tur));
+  });
+  document.getElementById("kaynak-etiket").textContent = kaynak.etiket || tur;
+}
+
+/* =================================================================
+   8) ÇİZİM — sahne, ısı haritası kaplaması, spektrum
+   ================================================================= */
+const sahne = document.getElementById("c-sahne");
+const sahneCtx = sahne.getContext("2d");
+const spektrum = document.getElementById("c-spektrum");
+const spektrumCtx = spektrum.getContext("2d");
+const isiCanvas = document.createElement("canvas");
+const isiCtx = isiCanvas.getContext("2d");
+let isiGoster = true;
+
+let TEMA = {kagit:[1,1,1], murekkep:[0,0,0], bakir:[.65,.32,.16], patina:[.18,.44,.41]};
+let LUT = null;
+
+function cssRenk(ad){
+  const v = getComputedStyle(document.documentElement).getPropertyValue(ad).trim().replace("#", "");
+  const s = v.length === 3 ? v.split("").map(c => c + c).join("") : v;
+  return [parseInt(s.slice(0, 2), 16) || 0, parseInt(s.slice(2, 4), 16) || 0, parseInt(s.slice(4, 6), 16) || 0];
+}
+function temaOku(){
+  TEMA = {kagit:cssRenk("--c-paper"), murekkep:cssRenk("--c-ink"),
+          bakir:cssRenk("--accent"), patina:cssRenk("--accent-2")};
+  // Spektrum renk merdiveni: kağıt -> patina -> bakır -> mürekkep.
+  // Her iki temada da "enerji arttıkça bakıra doğru" okunur.
+  const duraklar = [TEMA.kagit, TEMA.patina, TEMA.bakir, TEMA.murekkep];
+  LUT = new Uint8ClampedArray(256 * 3);
+  for(let i = 0; i < 256; i++){
+    const t = i / 255 * (duraklar.length - 1);
+    const a = Math.min(Math.floor(t), duraklar.length - 2), f = t - a;
+    for(let k = 0; k < 3; k++)
+      LUT[i * 3 + k] = duraklar[a][k] * (1 - f) + duraklar[a + 1][k] * f;
+  }
+}
+
+function sahneCiz(roi){
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cw = Math.max(2, Math.round(sahne.clientWidth * dpr));
+  const ch = Math.max(2, Math.round(sahne.clientHeight * dpr));
+  if(sahne.width !== cw || sahne.height !== ch){ sahne.width = cw; sahne.height = ch; }
+  const ctx = sahneCtx;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = "rgb(" + TEMA.kagit.join(",") + ")";
+  ctx.fillRect(0, 0, cw, ch);
+  if(!isCanvas.width || !isCanvas.height) return;
+
+  const s = Math.min(cw / isCanvas.width, ch / isCanvas.height);
+  const dw = isCanvas.width * s, dh = isCanvas.height * s;
+  const ox = (cw - dw) / 2, oy = (ch - dh) / 2;
+  const aynala = kaynak.tur === "kamera";
+
+  ctx.save();
+  if(aynala){ ctx.translate(cw, 0); ctx.scale(-1, 1); }
+  ctx.drawImage(isCanvas, ox, oy, dw, dh);
+  if(isiGoster && moireDurum.gecerli && roi){
+    isiKaplamaCiz(ctx, ox + roi.x * s, oy + roi.y * s, roi.n * s, roi.n * s);
+  }
+  ctx.restore();
+
+  // analiz penceresi çerçevesi (yatayda ortalı olduğu için ayna etkilemez)
+  if(roi){
+    ctx.strokeStyle = "rgba(" + TEMA.bakir.join(",") + ",.95)";
+    ctx.lineWidth = Math.max(1, dpr);
+    ctx.setLineDash([6 * dpr, 4 * dpr]);
+    ctx.strokeRect(ox + roi.x * s, oy + roi.y * s, roi.n * s, roi.n * s);
+    ctx.setLineDash([]);
+    ctx.fillStyle = "rgba(" + TEMA.bakir.join(",") + ",.95)";
+    ctx.font = (11 * dpr) + "px Consolas, monospace";
+    ctx.fillText("analiz penceresi " + roi.n + "×" + roi.n,
+                 ox + roi.x * s, Math.max(12 * dpr, oy + roi.y * s - 5 * dpr));
+  }
+  if(duraklat){
+    ctx.fillStyle = "rgba(15,30,34,.55)";
+    ctx.fillRect(0, ch / 2 - 22 * dpr, cw, 44 * dpr);
+    ctx.fillStyle = "#F2F5F3";
+    ctx.font = (16 * dpr) + "px Consolas, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("DURAKLATILDI — devam için boşluk", cw / 2, ch / 2 + 6 * dpr);
+    ctx.textAlign = "left";
+  }
+}
+
+function isiKaplamaCiz(ctx, x, y, w, h){
+  const n = moireDurum.n, isi = moireDurum.isi;
+  if(isiCanvas.width !== n){ isiCanvas.width = n; isiCanvas.height = n; }
+  const img = isiCtx.createImageData(n, n);
+  const d = img.data;
+  const [br, bg, bb] = TEMA.bakir;
+  for(let i = 0; i < n * n; i++){
+    const v = isi[i];
+    const p = i * 4;
+    // düşük enerji patina, yüksek enerji bakır; alfa enerjiyle artar
+    d[p]     = TEMA.patina[0] * (1 - v) + br * v;
+    d[p + 1] = TEMA.patina[1] * (1 - v) + bg * v;
+    d[p + 2] = TEMA.patina[2] * (1 - v) + bb * v;
+    d[p + 3] = 235 * Math.max(0, v - 0.18);
+  }
+  isiCtx.putImageData(img, 0, 0);
+  ctx.save();
+  ctx.globalCompositeOperation = "screen";
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(isiCanvas, x, y, w, h);
+  ctx.restore();
+}
+
+function spektrumCiz(){
+  const n = moireDurum.n;
+  if(!n || !moireDurum.gecerli) return;
+  if(spektrum.width !== n){ spektrum.width = n; spektrum.height = n; }
+  const z = moireDurum.z;
+  const img = spektrumCtx.createImageData(n, n);
+  const d = img.data;
+  const yari = n >> 1;
+  // Görüntülemede DC merkeze alınır (fftshift). Değer: radyal zemini çıkarılmış
+  // logaritmik genlik — 1/f eğimi kaldırıldığı için tepeler görünür hâle gelir.
+  const lo = -1.0, hi = 7.0;
+  for(let v = 0; v < n; v++){
+    const sy = (v + yari) % n;
+    for(let u = 0; u < n; u++){
+      const sx = (u + yari) % n;
+      const t = kis((z[sy * n + sx] - lo) / (hi - lo), 0, 1);
+      const li = (t * 255) | 0, p = (v * n + u) * 4;
+      d[p] = LUT[li * 3]; d[p + 1] = LUT[li * 3 + 1]; d[p + 2] = LUT[li * 3 + 2]; d[p + 3] = 255;
+    }
+  }
+  spektrumCtx.putImageData(img, 0, 0);
+
+  const ctx = spektrumCtx;
+  ctx.save();
+  ctx.translate(yari, yari);
+  // bant sınırları
+  ctx.strokeStyle = "rgba(" + TEMA.bakir.join(",") + ",.55)";
+  ctx.setLineDash([3, 3]); ctx.lineWidth = 1;
+  [MOIRE_F_ALT, MOIRE_F_UST].forEach(f => {
+    ctx.beginPath(); ctx.arc(0, 0, f * n, 0, Math.PI * 2); ctx.stroke();
+  });
+  ctx.setLineDash([]);
+  // tepe işareti
+  const tx = moireDurum.tepeX, ty = moireDurum.tepeY;
+  ctx.strokeStyle = "rgb(" + TEMA.bakir.join(",") + ")";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(tx, ty, 7, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(-tx, -ty, 7, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(tx - 12, ty); ctx.lineTo(tx - 7, ty);
+  ctx.moveTo(tx + 7, ty); ctx.lineTo(tx + 12, ty);
+  ctx.moveTo(tx, ty - 12); ctx.lineTo(tx, ty - 7);
+  ctx.moveTo(tx, ty + 7); ctx.lineTo(tx, ty + 12);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.fillStyle = "rgb(" + TEMA.bakir.join(",") + ")";
+  ctx.font = "11px Consolas, monospace";
+  ctx.fillText("f = " + sayi(moireDurum.fTepe, 3) + " ç/px · D ≈ " +
+               sayi(moireDurum.periyot, 1) + " px · z = " + sayi(moireDurum.zTepe, 1) + " σ", 6, n - 8);
+}
+
+/* =================================================================
+   9) ARAYÜZ GÜNCELLEME
+   ================================================================= */
+const kanalDOM = {};
+(function kanallariKur(){
+  const kap = document.getElementById("kanallar");
+  KANALLAR.forEach(k => {
+    const el = document.createElement("div");
+    el.className = "kanal";
+    el.innerHTML =
+      '<div class="kanal-ust"><span class="kanal-ad">' + k.etiket +
+      '<span class="agirlik">w=' + k.agirlik.toFixed(2).replace(".", ",") + '</span></span>' +
+      '<span class="kanal-deger">0,00</span></div>' +
+      '<div class="kanal-cubuk"><div class="dolgu"></div></div>' +
+      '<div class="kanal-guven">güven 0,00 · —</div>';
+    kap.appendChild(el);
+    kanalDOM[k.ad] = {kok:el, deger:el.querySelector(".kanal-deger"),
+                      dolgu:el.querySelector(".dolgu"), guven:el.querySelector(".kanal-guven")};
+  });
+})();
+
+const elRiskSayi = document.getElementById("risk-sayi");
+const elRiskSonuc = document.getElementById("risk-sonuc");
+const elRiskKarar = document.getElementById("risk-karar");
+const elRiskDolgu = document.getElementById("risk-dolgu");
+const elRozetSkor = document.getElementById("rozet-skor");
+const elRozetEtiket = document.getElementById("rozet-etiket");
+const elRozetKarar = document.getElementById("rozet-karar");
+const elKanitlar = document.getElementById("kanitlar");
+
+function arayuzGuncelle(fuzyon){
+  const r = Math.round(riskEma);
+  elRiskSayi.textContent = r;
+  elRozetSkor.textContent = r;
+  elRiskSonuc.textContent = fuzyon.sonuc;
+  elRozetEtiket.textContent = fuzyon.sonuc;
+  elRiskKarar.textContent = fuzyon.karar;
+  elRozetKarar.textContent = fuzyon.karar;
+  elRiskDolgu.style.width = kis(riskEma, 0, 100) + "%";
+  const renk = riskEma >= RISK_YUKSEK ? "var(--accent)"
+             : (riskEma >= RISK_SUPHE ? "color-mix(in srgb, var(--accent) 60%, var(--accent-2))"
+                                      : "var(--accent-2)");
+  elRiskDolgu.style.background = renk;
+
+  document.getElementById("ro-saldiri").textContent = fuzyon.saldiri;
+  document.getElementById("ro-guven").textContent = sayi(fuzyon.guven, 2);
+  document.getElementById("ro-ham").textContent = sayi(riskHam, 1);
+
+  document.getElementById("ro-frek").textContent =
+    moireDurum.gecerli ? sayi(moireDurum.fTepe, 3) + " ç/px" : "—";
+  document.getElementById("ro-periyot").textContent =
+    moireDurum.gecerli ? sayi(moireDurum.periyot, 1) + " px" : "—";
+  document.getElementById("ro-z").textContent =
+    moireDurum.gecerli ? sayi(moireDurum.zTepe, 1) + " σ" : "—";
+  document.getElementById("ro-bant").textContent =
+    moireDurum.gecerli ? "%" + sayi(100 * moireDurum.bantOran, 1) : "—";
+
+  KANALLAR.forEach(k => {
+    const s = sonuclar[k.ad], dom = kanalDOM[k.ad];
+    dom.deger.textContent = sayi(s.skor, 2);
+    dom.dolgu.style.width = (100 * s.skor) + "%";
+    dom.guven.textContent = "güven " + sayi(s.guven, 2) + " · " + (s.olcumler || "—");
+    dom.kok.classList.toggle("pasif", s.guven < 0.05);
+  });
+
+  // kanıt: katkısı en büyük üç kanal
+  const sirali = KANALLAR.slice().sort((a, b) =>
+    (b.agirlik * sonuclar[b.ad].guven * sonuclar[b.ad].skor) -
+    (a.agirlik * sonuclar[a.ad].guven * sonuclar[a.ad].skor));
+  let html = "";
+  sirali.slice(0, 3).forEach(k => {
+    if(!sonuclar[k.ad].kanit) return;
+    html += '<div class="kanit"><span class="kanal-etiket">' + k.ad +
+            '</span><span class="metin">' + sonuclar[k.ad].kanit + "</span></div>";
+  });
+  elKanitlar.innerHTML = html || '<div class="kanit"><span class="metin">ölçüm bekleniyor…</span></div>';
+}
+
+/* =================================================================
+   10) ANA DÖNGÜ
+   ================================================================= */
+let duraklat = false, kareSayaci = 0, sonZaman = performance.now(), fpsEma = 0, isSuresi = 0;
+
+function dongu(){
+  requestAnimationFrame(dongu);
+  const t0 = performance.now();
+  const dt = t0 - sonZaman; sonZaman = t0;
+  if(dt > 0) fpsEma = fpsEma ? fpsEma * 0.9 + (1000 / dt) * 0.1 : 1000 / dt;
+
+  let roi = null;
+  if(!duraklat && kaynak.hazir && kaynakYakala()){
+    // Merkez N×N pencere — ÖLÇEKLEME YOK: 1:1 piksel okunur, yoksa moiré silinir.
+    let n = N_PENCERE;
+    while(n > 32 && (n > isCanvas.width || n > isCanvas.height)) n >>= 1;
+    const x = (isCanvas.width - n) >> 1, y = (isCanvas.height - n) >> 1;
+    roi = {x:x, y:y, n:n};
+    let img = null;
+    try{ img = isCtx.getImageData(x, y, n, n); }
+    catch(err){ hataBildir("tuval okunamadı (güvenlik): " + err.message); kaynak.hazir = false; }
+    if(img){
+      pencereOlc(img, n);
+      parlaklikSerisi.push(olcum.ortParlaklik);
+      if(parlaklikSerisi.length > 64) parlaklikSerisi.shift();
+
+      // kontrast: pencerenin standart sapması — güvenin temel bileşeni
+      let vr = 0;
+      for(let i = 0; i < n * n; i++){
+        const dv = olcum.gri[i] - olcum.ortParlaklik; vr += dv * dv;
+      }
+      const kontrast = Math.sqrt(vr / (n * n));
+
+      const agirKare = (kareSayaci % AGIR_PERIYOT) === 0;
+      if(agirKare){
+        moireAnaliz(olcum.gri, n, true);
+        spektrumCiz();
+      }
+      const kaynakTuru = kaynak.tur === "goruntu" ? "goruntu" : "video";
+      const fuzyon = kanallariHesapla(agirKare, kaynakTuru, kontrast, n);
+      arayuzGuncelle(fuzyon);
+      kareSayaci++;
+    }
+  }
+  sahneCiz(roi);
+  isSuresi = isSuresi * 0.9 + (performance.now() - t0) * 0.1;
+  if((kareSayaci & 7) === 0){
+    elPerf.textContent = "fps " + sayi(fpsEma, 0) + " · kare işi " + sayi(isSuresi, 1) +
+      " ms · pencere " + N_PENCERE + " · ağır analiz her " + AGIR_PERIYOT + ". karede · kare " + kareSayaci;
+  }
+}
+
+/* =================================================================
+   11) ÖZ-TEST — FFT doğru mu, moiré skoru beklenen yönde mi?
+       Sonuç alt şeritte yazar; headless ekran görüntüsünde de görünür.
+   ================================================================= */
+function ozTest(){
+  // (a) FFT'yi saf DFT ile karşılaştır (n=32)
+  const n = 32;
+  const re = new Float64Array(n), im = new Float64Array(n);
+  const x = new Float64Array(n);
+  for(let i = 0; i < n; i++){ x[i] = Math.sin(2 * Math.PI * 3 * i / n) + 0.4 * Math.cos(2 * Math.PI * 7 * i / n); re[i] = x[i]; }
+  fft1d(re, im, 0, 1, n, false);
+  let enBuyukHata = 0;
+  for(let k = 0; k < n; k++){
+    let dr = 0, di = 0;
+    for(let i = 0; i < n; i++){
+      const a = -2 * Math.PI * k * i / n;
+      dr += x[i] * Math.cos(a); di += x[i] * Math.sin(a);
+    }
+    enBuyukHata = Math.max(enBuyukHata, Math.abs(dr - re[k]), Math.abs(di - im[k]));
+  }
+  // (b) 2B: bilinen frekanslı kosinüsün tepesi doğru hücrede mi?
+  const m = 64;
+  const gri = new Float64Array(m * m);
+  for(let y = 0; y < m; y++)
+    for(let x2 = 0; x2 < m; x2++)
+      gri[y * m + x2] = 0.5 + 0.25 * Math.cos(2 * Math.PI * (9 * x2 + 5 * y) / m);
+  const d2 = moireAnaliz(gri, m, false);
+  const tepeDogru = (Math.abs(Math.abs(d2.tepeX) - 9) <= 1 && Math.abs(Math.abs(d2.tepeY) - 5) <= 1);
+
+  // (c) moiré vs gürültü: skor beklenen yönde mi?
+  const M = 128;
+  const desen = new Float64Array(M * M), gurultu = new Float64Array(M * M);
+  let tohum = 12345;
+  const rnd = () => { tohum = (tohum * 1103515245 + 12345) & 0x7fffffff; return tohum / 0x7fffffff; };
+  for(let y = 0; y < M; y++){
+    for(let x2 = 0; x2 < M; x2++){
+      const i = y * M + x2;
+      const g1 = Math.cos(2 * Math.PI * 0.25 * (x2 * Math.cos(0.2) + y * Math.sin(0.2)));
+      const g2 = Math.cos(2 * Math.PI * 0.25 * (x2 * Math.cos(0.2 + 0.448) + y * Math.sin(0.2 + 0.448)));
+      const taban = 0.5 + 0.18 * Math.cos(2 * Math.PI * x2 / 90) + 0.05 * (rnd() - 0.5);
+      desen[i] = taban * (1 + 0.34 * g1 * g2);
+      gurultu[i] = taban + 0.05 * (rnd() - 0.5);
+    }
+  }
+  const zDesen = moireAnaliz(desen, M, false).zTepe;
+  const sDesen = 0.75 * sigmoidEsik(zDesen, MOIRE_Z_ESIK, MOIRE_Z_KESKIN) +
+                 0.25 * sigmoidEsik(moireDurum.bantOran, MOIRE_BANT_ESIK, MOIRE_BANT_KESKIN);
+  const zGurultu = moireAnaliz(gurultu, M, false).zTepe;
+  const sGurultu = 0.75 * sigmoidEsik(zGurultu, MOIRE_Z_ESIK, MOIRE_Z_KESKIN) +
+                   0.25 * sigmoidEsik(moireDurum.bantOran, MOIRE_BANT_ESIK, MOIRE_BANT_KESKIN);
+  moireDurum.gecerli = false;
+
+  const gecti = enBuyukHata < 1e-9 && tepeDogru && (sDesen - sGurultu) > 0.4;
+  elOzTest.innerHTML = "öz-test: FFT↔DFT hatası " + enBuyukHata.toExponential(1) +
+    " · 2B tepe " + (tepeDogru ? "(9,5) doğru" : "YANLIŞ") +
+    " · moiré skoru " + sayi(sDesen, 2) + " ↔ gürültü " + sayi(sGurultu, 2) +
+    ' · <span class="' + (gecti ? "gecti" : "hata") + '">' + (gecti ? "GEÇTİ" : "KALDI") + "</span>";
+  return gecti;
+}
+
+/* =================================================================
+   12) OLAYLAR
+   ================================================================= */
+document.getElementById("seg-kaynak").addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if(!b) return;
+  const k = b.dataset.k;
+  if(k === "kamera") kamerayaGec();
+  else if(k === "sentetik-ekran") sentetigeGec(true);
+  else if(k === "sentetik-temiz") sentetigeGec(false);
+  else if(k === "dosya") document.getElementById("dosya-girdi").click();
+});
+document.getElementById("dosya-girdi").addEventListener("change", e => {
+  if(e.target.files && e.target.files[0]) dosyaYukle(e.target.files[0]);
+});
+
+const btnIsi = document.getElementById("btn-isi");
+const btnDurdur = document.getElementById("btn-durdur");
+function isiDegistir(){
+  isiGoster = !isiGoster;
+  btnIsi.setAttribute("aria-pressed", String(isiGoster));
+}
+function duraklatDegistir(){
+  duraklat = !duraklat;
+  btnDurdur.setAttribute("aria-pressed", String(duraklat));
+}
+btnIsi.addEventListener("click", isiDegistir);
+btnDurdur.addEventListener("click", duraklatDegistir);
+
+document.getElementById("btn-tema").addEventListener("click", () => {
+  const suan = document.documentElement.getAttribute("data-theme");
+  const sistemKoyu = matchMedia("(prefers-color-scheme: dark)").matches;
+  const sonraki = suan ? (suan === "dark" ? "light" : "dark") : (sistemKoyu ? "light" : "dark");
+  document.documentElement.setAttribute("data-theme", sonraki);
+  temaOku();
+  if(moireDurum.gecerli) spektrumCiz();
+});
+document.getElementById("btn-tam").addEventListener("click", () => {
+  if(document.fullscreenElement) document.exitFullscreen();
+  else if(document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+});
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  temaOku(); if(moireDurum.gecerli) spektrumCiz();
+});
+
+document.addEventListener("keydown", e => {
+  if(e.target.matches("input,textarea")) return;
+  const k = e.key.toLowerCase();
+  if(e.code === "Space" || e.key === " "){ e.preventDefault(); duraklatDegistir(); }
+  else if(k === "h"){ e.preventDefault(); isiDegistir(); }
+  else if(k === "t"){ document.getElementById("btn-tema").click(); }
+  else if(k === "f"){ document.getElementById("btn-tam").click(); }
+});
+
+/* =================================================================
+   13) BAŞLANGIÇ
+   ================================================================= */
+temaOku();
+try{
+  ozTest();
+}catch(err){
+  elOzTest.innerHTML = '<span class="hata">öz-test hatası: ' + err.message + "</span>";
+}
+// Kamera yoksa/başarısızsa otomatik olarak sentetik moiré deseni üretilir:
+// sunumda demo asla boş ekranla kalmaz.
+sentetigeGec(true, "başlangıç: sentetik desen — kamera deneniyor…");
+kamerayaGec();
+requestAnimationFrame(dongu);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,242 @@
+{
+  "islem_no": "c486ded3-a2d8-418a-8aee-3a55ea1bc0db",
+  "arac": "arvis-pad",
+  "model_surumu": "0.3.0",
+  "analiz_sonucu": "YUKSEK_RISK",
+  "saldiri_turu": "video_replay_ekran",
+  "risk_skoru": 74.4,
+  "guven_skoru": 0.638,
+  "karar": "RED",
+  "aciklama": "Görüntü yüksek olasılıkla bir sunum saldırısıdır; risk skoru 74/100. Baskın saldırı türü: ekrandan video/foto yeniden oynatma (replay).",
+  "kanit": [
+    "moire kanalı (katkı %22): Spektrumda 0.299 çevrim/piksel (≈3.3 px periyot, 2° yön) konumunda z=7.7 gücünde dar tepe.",
+    "ekran_kenari kanalı (katkı %18): Yüzü çevreleyen dikdörtgen çerçeve adayı bulundu (çerçeve skoru 1.00, kadrajın %91'i).",
+    "doku kanalı (katkı %15): LBP histogram entropisi 0.465 (eşik 0.52); cilt mikro-dokusu silinmiş, düz kod oranı %59.3.",
+    "parlama kanalı (katkı %10): En büyük parlama lekesi bölgenin %1.66'ini kaplıyor (cilt spekülaritesi için beklenen üst sınır %1.2).",
+    "keskinlik kanalı (katkı %5): Yüksek frekans payı 0.52 (eşik 0.42) yeterli; Laplacian varyansı 18."
+  ],
+  "isi_haritasi": "data/pano_saldiri.png",
+  "kanallar": [
+    {
+      "kanal": "doku",
+      "saldiri_skoru": 0.6873,
+      "guven": 0.92,
+      "kanit": [
+        "LBP histogram entropisi 0.465 (eşik 0.52); cilt mikro-dokusu silinmiş, düz kod oranı %59.3.",
+        "Renk dağılımı dar: S/V std 24.4 (eşik 24), Cb-Cr kovaryans izi 26.7 (eşik 32)."
+      ],
+      "olcumler": {
+        "lbp_entropi": 0.46533,
+        "lbp_duz_oran": 0.59265,
+        "renk_std_ort": 24.38819,
+        "cb_cr_yayilim": 26.69483,
+        "doygunluk_carpiklik": 0.27342,
+        "skor_entropi": 0.74902,
+        "skor_duz_oran": 0.93685,
+        "skor_renk_std": 0.47866,
+        "skor_cbcr_iz": 0.70032,
+        "skor_carpiklik": 0.16068,
+        "entropi_std": 0.23961,
+        "kontrast": 42.24932,
+        "kucuk_kenar_px": 411.0,
+        "yuz_bulundu": 1.0
+      },
+      "saldiri_ipucu": "poster_baski",
+      "sure_ms": 27.85,
+      "hata": null
+    },
+    {
+      "kanal": "ekran_kenari",
+      "saldiri_skoru": 0.9552,
+      "guven": 0.85,
+      "kanit": [
+        "Yüzü çevreleyen dikdörtgen çerçeve adayı bulundu (çerçeve skoru 1.00, kadrajın %91'i).",
+        "4 adet uzun düz kenar (>179 px) ve 4 dik kenar çifti ölçüldü."
+      ],
+      "olcumler": {
+        "uzun_cizgi_sayisi": 4.0,
+        "dik_cift_sayisi": 4.0,
+        "cerceve_skoru": 1.0,
+        "cerceve_alan_orani": 0.90666,
+        "duz_alan_orani": 0.27586,
+        "yuz_alan_orani": 0.53644,
+        "toplam_cizgi_parcasi": 7.0,
+        "birlesik_cizgi_sayisi": 4.0,
+        "kenar_yogunlugu": 0.02419,
+        "cizgi_cerceve_skoru": 0.35,
+        "kontur_cerceve_skoru": 1.0,
+        "dik_bilesen": 0.95257,
+        "uzun_bilesen": 0.81757,
+        "duz_bilesen": 0.12798,
+        "ham_skor": 0.83235,
+        "canny_alt_esik": 52.0,
+        "canny_ust_esik": 105.0,
+        "calisma_olcegi": 1.0,
+        "yuz_bulundu": 1.0
+      },
+      "saldiri_ipucu": "video_replay_ekran",
+      "sure_ms": 11.92,
+      "hata": null
+    },
+    {
+      "kanal": "keskinlik",
+      "saldiri_skoru": 0.2912,
+      "guven": 1.0,
+      "kanit": [
+        "Yüksek frekans payı 0.52 (eşik 0.42) yeterli; Laplacian varyansı 18.",
+        "Blok keskinliği doğal biçimde değişken (değişim katsayısı 0.59), derinlik/3B doku ile uyumlu."
+      ],
+      "olcumler": {
+        "laplacian_var": 18.47722,
+        "laplacian_var_tam_kare": 86.31098,
+        "tenengrad": 1372.17749,
+        "yuksek_frekans_orani": 0.52101,
+        "yuksek_frekans_orani_tam_kare": 0.57536,
+        "blok_degisim_katsayisi": 0.59106,
+        "merkez_kenar_orani": 2.39221,
+        "duzlemsellik_gostergesi": 0.87222,
+        "anizotropi": 0.00197,
+        "hareket_bulanikligi": 0.0,
+        "alt_skor_frekans": 0.21196,
+        "alt_skor_duzlemsellik": 0.3881,
+        "yuz_kenar_piksel": 449.0,
+        "parlaklik_ort": 121.42475,
+        "kontrast_std": 43.3475,
+        "kare_sayisi": 1.0
+      },
+      "saldiri_ipucu": "poster_baski",
+      "sure_ms": 26.15,
+      "hata": null
+    },
+    {
+      "kanal": "moire",
+      "saldiri_skoru": 0.8166,
+      "guven": 0.9,
+      "kanit": [
+        "Spektrumda 0.299 çevrim/piksel (≈3.3 px periyot, 2° yön) konumunda z=7.7 gücünde dar tepe.",
+        "z>3 olan 6 tepe, eksen simetrisi 0.37 — düzenli piksel ızgarası imzası.",
+        "Tepe/zemin genlik oranı 38.6; kaynak görüntüde saçak aralığı ≈3.2 piksel."
+      ],
+      "olcumler": {
+        "tepe_z": 7.74634,
+        "ikinci_tepe_z": 7.37322,
+        "tepe_orani": 38.55619,
+        "tepe_sayisi": 6.0,
+        "simetri": 0.37116,
+        "tepe_frekansi": 0.29906,
+        "tepe_periyodu_px": 3.34384,
+        "tepe_periyodu_kaynak_px": 3.18056,
+        "tepe_acisi": 2.24574,
+        "temel_skor": 0.72322,
+        "bonus": 0.0934,
+        "bant_std": 0.28814,
+        "bolge_kenar_px": 487.0,
+        "laplacian_var": 69.09253,
+        "ortalama_parlaklik": 113.46235,
+        "olcek_katsayisi": 0.95117
+      },
+      "saldiri_ipucu": "video_replay_ekran",
+      "sure_ms": 104.31,
+      "hata": null
+    },
+    {
+      "kanal": "parlama",
+      "saldiri_skoru": 0.5381,
+      "guven": 0.98,
+      "kanit": [
+        "En büyük parlama lekesi bölgenin %1.66'ini kaplıyor (cilt spekülaritesi için beklenen üst sınır %1.2).",
+        "Parlama sınırındaki gradyan 11.4 gri/px (yumuşaklık 0.55); keskin, cilt lehine.",
+        "Dinamik aralık 0.51, B/R renk oranı 0.989, histogram kırpılması %0.00."
+      ],
+      "olcumler": {
+        "parlama_alan_orani": 0.03287,
+        "en_buyuk_parlama_orani": 0.01662,
+        "en_buyuk_parlama_payi": 0.50549,
+        "parlama_bilesen_sayisi": 181.0,
+        "parlama_kenar_yumusakligi": 0.54522,
+        "kenar_gradyan_gri_px": 11.36959,
+        "kenar_guvenilirligi": 1.0,
+        "dinamik_aralik": 0.50588,
+        "hist_kirpilma": 0.0,
+        "renk_sicakligi_kaymasi": 0.98897,
+        "olcum_bolgesi_parlama": 1.0,
+        "v_esigi": 204.0,
+        "v_yuzdelik97": 204.0,
+        "ort_parlaklik": 0.50273,
+        "roi_kisa_kenar": 465.0,
+        "skor_buyuk_parlama": 0.73414,
+        "skor_kenar_yumusak": 0.48924,
+        "skor_dinamik_aralik": 0.69324,
+        "skor_mavi_kayma": 0.13625
+      },
+      "saldiri_ipucu": "video_replay_ekran",
+      "sure_ms": 21.02,
+      "hata": null
+    },
+    {
+      "kanal": "rppg",
+      "saldiri_skoru": 0.0,
+      "guven": 0.0,
+      "kanit": [],
+      "olcumler": {},
+      "saldiri_ipucu": null,
+      "sure_ms": 0.01,
+      "hata": "video gerekiyor, tek kare verildi"
+    },
+    {
+      "kanal": "sikistirma",
+      "saldiri_skoru": 0.5869,
+      "guven": 0.5,
+      "kanit": [
+        "8x8 ızgara enerjisi 1.28 (yatay 1.28, dikey 1.29); 1.00 blok izi yok demektir.",
+        "Kaynak kayıpsız (.png); JPEG izi dosyanın kendi geçmişinden gelebilir, güven 0.50 ile sınırlandı.",
+        "ELA yüz/arka plan oranı 1.30 (sapma 1.30): yüz bölgesi farklı sıkıştırma geçmişi gösteriyor."
+      ],
+      "olcumler": {
+        "genislik": 512.0,
+        "yukseklik": 512.0,
+        "ela_ortalama": 2.35231,
+        "ela_std": 1.3986,
+        "ela_p99": 7.0,
+        "ela_yuz_ortalama": 2.63115,
+        "ela_arkaplan_ortalama": 2.02962,
+        "ela_yuz_arkaplan_orani": 1.29622,
+        "ela_oran_sapma": 1.29622,
+        "grid_enerji": 1.28031,
+        "grid_yatay": 1.27504,
+        "grid_dikey": 1.28557,
+        "grid_faz_yatay": 3.0,
+        "grid_faz_dikey": 5.0,
+        "residual_ortalama": 0.85847,
+        "residual_medyan_std": 0.48625,
+        "residual_p10": 0.39029,
+        "residual_p90": 1.57302,
+        "residual_degisim_katsayisi": 2.42737,
+        "skor_grid": 0.72386,
+        "skor_ela": 0.31672,
+        "skor_residual": 0.66458,
+        "yuz_bulundu": 1.0
+      },
+      "saldiri_ipucu": "deepfake_genai",
+      "sure_ms": 33.37,
+      "hata": null
+    },
+    {
+      "kanal": "zamansal",
+      "saldiri_skoru": 0.0,
+      "guven": 0.0,
+      "kanit": [],
+      "olcumler": {},
+      "saldiri_ipucu": null,
+      "sure_ms": 0.0,
+      "hata": "video gerekiyor, tek kare verildi"
+    }
+  ],
+  "kaynak": "data/eval/saldiri/s000_ekran_replay.png",
+  "islem_suresi_ms": 224.7,
+  "hatalar": [
+    "rppg: video gerekiyor, tek kare verildi",
+    "zamansal: video gerekiyor, tek kare verildi"
+  ],
+  "olusturulma_zamani": 1784830480.7984705
+}
