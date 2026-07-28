@@ -205,7 +205,7 @@ class DeepfakeRaporu:
     """
     Süzgeç çıktısı.
 
-    `pad` alanı, Grup 4 orkestratörünün beklediği ortak sözleşmeyi üreten
+    `pad` alanı, tüketici orkestratörün beklediği ortak sözleşmeyi üreten
     standart `PadReport`tur; `katmanlar` ise süzgecin adım adım dökümüdür.
     """
 

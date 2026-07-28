@@ -1,7 +1,7 @@
 """
 PAD değerlendirmesi — ROC/AUC, EER ve ISO/IEC 30107-3 metrikleri.
 
-ISO/IEC 30107-3 sunum saldırısı tespiti metrikleri (belge slayt 35'te bu standart
+ISO/IEC 30107-3 sunum saldırısı tespiti metrikleri (bu standart
 geçiyor):
   APCER (Attack Presentation Classification Error Rate): saldırı sunumlarının
         yanlışlıkla GERÇEK sayılma oranı — kaçırılan saldırılar. Düşük olmalı.

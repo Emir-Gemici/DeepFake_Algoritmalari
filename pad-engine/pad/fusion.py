@@ -1,7 +1,7 @@
 """
 Karar füzyonu — kanal çıktılarını tek bir açıklanabilir karara dönüştürür.
 
-Belgedeki Grup 1 çıktı gereksinimleri (slayt 10):
+Çıktı gereksinimleri:
   - saldırı türünün belirlenmesi
   - Gerçek/Canlı, Şüpheli veya Yüksek Risk sınıflandırması
   - 0–100 arasında genel sahtecilik risk skoru
@@ -67,7 +67,7 @@ MAX_KANIT_PAYI = 0.25
 ESIK_SUPHELI = 35.0  # altı: Gerçek/Kabul
 ESIK_YUKSEK = 70.0  # üstü: Yüksek Risk/Ret
 # Güven bu değerin altındaysa sistem tek başına RET veremez; belge düşük
-# güvenli işlemleri insan incelemesine yönlendirmeyi şart koşuyor (slayt 39).
+# güvenli işlemleri insan incelemesine yönlendirmeyi şart koşar.
 MIN_RET_GUVENI = 0.35
 
 # Bir saldırı türünün "ilan edilebilmesi" için gereken en düşük oy kütlesi

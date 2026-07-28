@@ -14,7 +14,7 @@ kararını denetleyebilen, açıklanabilir bir temel sağlamaktır.
 
 | Klasör | Ne var |
 |---|---|
-| `arvis-pad/` | Bağımsız, çalışır durumdaki matematiksel süzgeç motoru: 15 analiz kanalı, iki iş yükü (sunum saldırısı + deepfake), CLI, REST servisi, tarayıcı demosu, kalibrasyon ve değerlendirme araçları. |
+| `pad-engine/` | Bağımsız, çalışır durumdaki matematiksel süzgeç motoru: 15 analiz kanalı, iki iş yükü (sunum saldırısı + deepfake), CLI, REST servisi, tarayıcı demosu, kalibrasyon ve değerlendirme araçları. |
 | `pad_mini_katkisi/` | Takımın `pad_mini` deposuna ayrıca eklenen CFA/sensör kaynak-tutarlılığı modülü ve testleri. Farklı bir mimariye (PreControl sözleşmesi) göre yazıldığı için ayrı tutuldu. |
 
 ---
@@ -117,7 +117,7 @@ pip install numpy opencv-python scipy scikit-learn matplotlib fastapi uvicorn
 ```
 
 ```bash
-cd arvis-pad
+cd pad-engine
 
 # deepfake matematiksel süzgeci
 py -3 -m pad.cli deepfake supheli.jpg

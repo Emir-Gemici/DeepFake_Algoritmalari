@@ -6,7 +6,7 @@ Kullanım:
     motor = PadEngine()
     rapor = motor.analiz_et_dosya("ornek.png", pano_yolu="pano.png")
     print(rapor.risk_score, rapor.decision)
-    disari = rapor.to_contract()   # Grup 4 orkestratörü için ortak JSON
+    disari = rapor.to_contract()   # tüketici orkestratör için ortak JSON
 """
 
 from __future__ import annotations

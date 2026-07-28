@@ -1,5 +1,5 @@
 """
-ArVis PAD komut satırı arayüzü.
+PAD Engine komut satırı arayüzü.
 
     py -3 -m pad.cli analiz <dosya> [--json cikti.json] [--isi isi.png]
                                     [--pano pano.png] [--kanallar moire,doku]
@@ -74,7 +74,7 @@ def _risk_cubugu(risk: float, renk: Renk) -> str:
 
 def analiz_yazdir(rapor, renk: Renk) -> None:
     print()
-    print(renk.bakir(renk.kalin("  ArVis PAD  ·  Grup 1 Fraud Detection & Deepfake")))
+    print(renk.bakir(renk.kalin("  PAD Engine  ·  Fraud Detection & Deepfake")))
     print(renk.gri(f"  kaynak: {rapor.kaynak}"))
     print(renk.gri(f"  işlem no: {rapor.transaction_id}"))
     print()
@@ -112,7 +112,7 @@ def suzgec_yazdir(rapor, renk: Renk) -> None:
     """Deepfake süzgecinin katman dökümlü çıktısı."""
     pad = rapor.pad
     print()
-    print(renk.bakir(renk.kalin("  ArVis · Deepfake Matematiksel Süzgeci")))
+    print(renk.bakir(renk.kalin("  Deepfake Matematiksel Süzgeci")))
     print(renk.gri("  model kullanılmadı — tüm kararlar ölçüme dayalı"))
     print(renk.gri(f"  kaynak: {pad.kaynak}"))
     print(renk.gri(f"  işlem no: {pad.transaction_id}"))
@@ -193,7 +193,7 @@ def komut_kanallar(renk: Renk) -> int:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="pad.cli", description="ArVis PAD analiz aracı")
+    ap = argparse.ArgumentParser(prog="pad.cli", description="PAD Engine analiz aracı")
     ap.add_argument("--renksiz", action="store_true", help="ANSI renklerini kapat")
     alt = ap.add_subparsers(dest="komut", required=True)
 

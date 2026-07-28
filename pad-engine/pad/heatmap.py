@@ -1,7 +1,7 @@
 """
 Isı haritası harmanlama ve sunum panosu üretimi.
 
-Belge (slayt 10) "tespit edilen manipülasyon bölgesinin mümkünse ısı
+Gereksinim: "tespit edilen manipülasyon bölgesinin mümkünse ısı
 haritasıyla gösterilmesi" istiyor. Her kanal kendi uzamsal şüphe haritasını
 üretir; burada bunlar karar katkılarıyla ağırlıklandırılıp tek bir ısı
 haritasında birleştirilir ve sunum için okunaklı bir pano hazırlanır.
@@ -117,7 +117,7 @@ def rapor_gorseli(bgr: np.ndarray, heat: np.ndarray, rapor: PadReport) -> np.nda
     renk = _karar_rengi(rapor.decision)
     cv2.rectangle(pano, (0, 0), (en, 120), (24, 22, 12), -1)
     cv2.rectangle(pano, (0, 116), (en, 124), renk, -1)
-    cv2.putText(pano, _ascii("ArVis PAD  |  Grup 1 Fraud Detection & Deepfake"),
+    cv2.putText(pano, _ascii("PAD Engine  |  Fraud Detection & Deepfake"),
                 (24, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.7, RENK_KAGIT, 1, cv2.LINE_AA)
     baslik = _ascii(f"RISK {rapor.risk_score:.0f}/100   {rapor.result}   [{rapor.decision}]")
     cv2.putText(pano, baslik, (24, 85), cv2.FONT_HERSHEY_SIMPLEX, 1.0, renk, 2, cv2.LINE_AA)

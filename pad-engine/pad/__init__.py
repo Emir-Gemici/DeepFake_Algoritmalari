@@ -1,4 +1,4 @@
-"""ArVis PAD Engine — Grup 1 (Fraud Detection & Deepfake) algoritma çekirdeği."""
+"""PAD Engine — modelsiz sunum saldırısı ve deepfake algoritma çekirdeği."""
 
 from .types import (  # noqa: F401
     MODEL_VERSION,

@@ -1,9 +1,8 @@
 """
-ArVis PAD Engine — ortak veri tipleri ve çıktı sözleşmesi.
+PAD Engine — ortak veri tipleri ve çıktı sözleşmesi.
 
-Grup 1 (Fraud Detection & Deepfake) analiz kanallarının tamamı bu tipleri
-kullanır. Sunum belgesindeki "Ortak Uzman Araç Sözleşmesi" (Grup 4
-orkestratörünün beklediği JSON) `PadReport.to_contract()` ile üretilir.
+Tüm analiz kanalları bu tipleri kullanır. Tüketici orkestratörün beklediği
+ortak uzman araç sözleşmesi `PadReport.to_contract()` ile üretilir.
 """
 
 from __future__ import annotations
@@ -16,7 +15,7 @@ from typing import Any
 import numpy as np
 
 MODEL_VERSION = "0.3.0"
-TOOL_NAME = "arvis-pad"
+TOOL_NAME = "pad-engine"
 
 # --- karar sınıfları (belge: Gerçek/Canlı, Şüpheli, Yüksek Risk) -----------
 SONUC_GERCEK = "GERCEK"
@@ -157,7 +156,7 @@ class PadReport:
 
     def to_contract(self) -> dict[str, Any]:
         """
-        Grup 4 orkestratörünün beklediği ortak uzman araç sözleşmesi.
+        tüketici orkestratörün beklediği ortak uzman araç sözleşmesi.
 
         Belgede sayılan alanlar: işlem numarası, araç/model adı, analiz sonucu,
         güven skoru, risk skoru, karar, açıklama, kanıt, model sürümü, işlem

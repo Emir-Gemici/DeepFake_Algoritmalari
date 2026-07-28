@@ -1,15 +1,15 @@
-# ArVis PAD Engine — Grup 1: Fraud Detection & Deepfake
+# PAD Engine — sunum saldırısı ve deepfake tespiti
 
 **Çok katmanlı sunum saldırısı (Presentation Attack) tespit motoru.**
-ArVis DeepTech/AI 2026 staj programı, Grup 1 — algoritma çekirdeği.
+Modelsiz, açıklanabilir algoritma çekirdeği.
 
 Canlı kimlik doğrulama sırasında **ekrandan video replay, basılı poster/fotoğraf,
 maske, 3D baskı kafa ve deepfake/GenAI** girişimlerini tek bir görüntü/videodan
 tespit eder. Her karar; saldırı türü, 0–100 risk skoru, Gerçek/Şüpheli/Yüksek Risk
 sınıflandırması, kanıt cümleleri ve manipülasyon ısı haritası ile birlikte üretilir
-ve Grup 4 orkestratörüne ortak JSON sözleşmesiyle aktarılır.
+ve tüketici orkestratöre ortak JSON sözleşmesiyle aktarılır.
 
-> Bu depo, staj sunumundaki **moiré deseni** çalışmasının doğrudan uygulamasıdır:
+> Bu motor, **moiré deseni** çalışmasının doğrudan uygulamasıdır:
 > ekran replay saldırısının en güçlü fiziksel imzası moirédir ve `moire` kanalı
 > bu projenin yıldızıdır (bkz. aşağıdaki metrikler).
 
@@ -38,7 +38,7 @@ ve Grup 4 orkestratörüne ortak JSON sözleşmesiyle aktarılır.
      │     heatmap       │
      └────────┬─────────┘
               ▼
-        PadReport ──► to_contract() ──► Grup 4 orkestratörü (ortak JSON)
+        PadReport ──► to_contract() ──► tüketici orkestratör (ortak JSON)
               │
         CLI · REST API · tarayıcı demosu
 ```
@@ -96,7 +96,7 @@ py -3 -m pad.cli analiz foto.jpg --kanallar moire,doku,parlama
 ```
 Çıkış kodu: `KABUL→0`, `INSAN_INCELEMESI→2`, `RED→3` (otomasyon/CI için).
 
-### 2) REST servisi (Grup 4 orkestratörü için)
+### 2) REST servisi (tüketici orkestratör için)
 ```bash
 py -3 -m uvicorn service.app:app --host 0.0.0.0 --port 8010
 ```
@@ -167,7 +167,7 @@ Grafikler: `data/rapor/roc.png`, `data/rapor/kanal_auc.png`. Örnek panolar:
 - Kanal eşikleri sentetik veriyle kalibre edildi; kod içinde adlandırılmış sabitler
   olarak ve gerekçeleriyle belgelendi (gerçek veriyle güncellenmeli).
 
-## Yarın için 5 dakikalık demo akışı
+## 5 dakikalık demo akışı
 
 1. **Açılış (30 sn).** `demo/web/index.html`'i tam ekran aç. "Bu, canlı doğrulamada
    birinin ekrandan/kağıttan sizi kandırmasını yakalayan sistemin algoritma çekirdeği."
@@ -181,14 +181,14 @@ Grafikler: `data/rapor/roc.png`, `data/rapor/kanal_auc.png`. Örnek panolar:
    yerine hazır panoyu göster: 8 kanal, katkı yüzdeleri, kanıt cümleleri.
    "Tek bir kanala güvenmiyoruz; 8 fiziksel kanıt oyluyor."
 5. **Metrikler + entegrasyon (60 sn).** `data/rapor/kanal_auc.png`: her uzman kanal
-   kendi saldırısında AUC 1.0. Sonra `GET /sozlesme`: "Çıktımız Grup 4
+   kendi saldırısında AUC 1.0. Sonra `GET /sozlesme`: "Çıktımız tüketici orkestratör
    orkestratörünün beklediği ortak JSON — puzzle parçamız hazır." Dürüstlük notunu
    söyle: "Sayılar sentetik sette; sıradaki iş gerçek veriyle kalibrasyon."
 
 ## Depo yapısı
 
 ```
-arvis-pad/
+pad-engine/
 ├─ pad/
 │  ├─ types.py        ortak veri tipleri + to_contract() sözleşmesi
 │  ├─ base.py         BaseChannel + kanal kayıt defteri

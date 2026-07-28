@@ -1,7 +1,7 @@
 # `pad_mini` katkısı — CFA / sensör kaynak tutarlılığı
 
 Bu klasör, takımın `pad_mini` PreControl deposuna ayrıca eklenen modülün
-kopyasıdır. Buradaki `arvis-pad/` motorundan **farklı bir mimariye** göre
+kopyasıdır. Buradaki `pad-engine/` motorundan **farklı bir mimariye** göre
 yazıldığı için ayrı tutuldu; iki kod tabanı karıştırılmamalıdır.
 
 ## Neden ayrı bir mimari

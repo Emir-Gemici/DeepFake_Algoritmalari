@@ -1,8 +1,8 @@
 """
-ArVis PAD REST servisi (FastAPI).
+PAD Engine REST servisi (FastAPI).
 
-Belge (slayt 10, 37): "Sonuçların ortak orkestrasyon sistemine API üzerinden
-aktarılması" ve ortak uzman araç sözleşmesi. Bu servis, Grup 4 orkestratörünün
+Gereksinim: "Sonuçların ortak orkestrasyon sistemine API üzerinden
+aktarılması" ve ortak uzman araç sözleşmesi. Bu servis, tüketici orkestratörün
 çağıracağı standart uçları sağlar.
 
 Uçlar:
@@ -36,8 +36,8 @@ from pad.heatmap import kapla  # noqa: E402
 from pad.io_utils import baglam_bytes, png_base64  # noqa: E402
 from pad.types import MODEL_VERSION, TOOL_NAME  # noqa: E402
 
-app = FastAPI(title="ArVis PAD", version=MODEL_VERSION,
-              description="Grup 1 — Presentation Attack Detection uzman aracı")
+app = FastAPI(title="PAD Engine", version=MODEL_VERSION,
+              description="Presentation Attack Detection uzman aracı")
 app.add_middleware(
     CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"],
 )
@@ -73,7 +73,7 @@ def saglik():
 
 @app.get("/sozlesme")
 def sozlesme():
-    """Grup 4 orkestratörü için ortak uzman araç sözleşmesi (örnek)."""
+    """tüketici orkestratör için ortak uzman araç sözleşmesi (örnek)."""
     return {
         "aciklama": "Ortak uzman araç JSON sözleşmesi — PadReport.to_contract() çıktısı",
         "ornek": {
