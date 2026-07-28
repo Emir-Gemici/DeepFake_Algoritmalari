@@ -181,6 +181,34 @@ button{font:inherit}
 .readout .v{color:var(--text)}
 .readout .v.hi{color:var(--accent)}
 
+/* motor baglanti seridi */
+.motor-serit{
+  display:flex; align-items:center; gap:.55rem;
+  padding:.5rem .9rem; margin:0 auto; max-width:1560px;
+  font-family:var(--font-mono); font-size:var(--fs-xs); letter-spacing:.04em;
+  border:1px solid var(--line); border-radius:2px; background:var(--bg-2);
+}
+.motor-serit .nokta{width:8px; height:8px; border-radius:50%; flex:0 0 auto}
+.motor-serit.bagli{border-color:color-mix(in srgb, var(--accent-2) 55%, var(--line))}
+.motor-serit.bagli .nokta{background:var(--accent-2)}
+.motor-serit.kopuk{border-color:color-mix(in srgb, var(--accent) 55%, var(--line))}
+.motor-serit.kopuk .nokta{background:var(--accent)}
+.motor-serit code{
+  font-family:var(--font-mono); background:var(--bg-1);
+  border:1px solid var(--line-soft); padding:.05rem .3rem; border-radius:2px;
+}
+.motor-serit .ince{color:var(--muted)}
+
+/* suzgec katmanlari */
+.katman{display:grid; gap:.22rem; padding:.32rem 0; border-top:1px solid var(--line-soft)}
+.katman:first-child{border-top:0}
+.katman-ust{display:flex; justify-content:space-between; align-items:baseline; gap:.6rem}
+.katman-ad{font-size:var(--fs-sm)}
+.katman-durum{font-family:var(--font-mono); font-size:var(--fs-xs); letter-spacing:.08em}
+.katman-durum.takildi{color:var(--accent)}
+.katman-durum.gecti{color:var(--accent-2)}
+.katman-durum.yok{color:var(--muted)}
+
 /* risk paneli */
 .risk-ust{display:flex; align-items:baseline; justify-content:space-between; gap:.6rem}
 .risk-sayi{font-family:var(--font-display); font-size:3.1rem; line-height:.95; font-variant-numeric:tabular-nums}
@@ -260,6 +288,10 @@ kbd{
   </div>
 </header>
 
+<div id="motor-durum" class="motor-serit kopuk">
+  <span class="nokta"></span><span>motor durumu denetleniyor…</span>
+</div>
+
 <main class="izgara">
   <section class="sol">
     <div class="sahne">
@@ -282,7 +314,7 @@ kbd{
 
     <div class="ipucu">
       <span class="isaret">sunum ipucu</span>
-      <span>Telefonunuzdaki bir yüz fotoğrafını kameraya tutun — moiré tepesi ve risk skoru yükselecek.</span>
+      <span>Telefonunuzdaki bir yüz fotoğrafını kameraya tutun — moiré tepesi ve risk skoru yükselecek. Tüm skorlar Python motorundan gelir; tarayıcı analiz taklidi yapmaz.</span>
     </div>
 
     <div class="kanitlar">
@@ -315,7 +347,7 @@ kbd{
     </div>
 
     <div class="panel">
-      <h3>Moiré spektrumu · log |F|, radyal zemin çıkarılmış</h3>
+      <h3>Moiré spektrumu · yerel görsel (karara girmez)</h3>
       <div class="spektrum-kutu"><canvas id="c-spektrum" width="256" height="256"></canvas></div>
       <div class="readout">
         <div><span class="k">tepe frekansı</span><span class="v hi" id="ro-frek">—</span></div>
@@ -326,7 +358,12 @@ kbd{
     </div>
 
     <div class="panel">
-      <h3>Kanallar · ağırlıklı katkı</h3>
+      <h3>Süzgeç katmanları · motordan</h3>
+      <div id="katmanlar"></div>
+    </div>
+
+    <div class="panel">
+      <h3>Kanallar · motordan gelen skorlar</h3>
       <div id="kanallar"></div>
     </div>
   </aside>
@@ -366,7 +403,10 @@ window.addEventListener("unhandledrejection", e => hataBildir("söz reddi: " + (
       (Python motorundaki kanallarla aynı mantık, aynı ölçek.)
    ================================================================= */
 const N_PENCERE      = 256;   // analiz penceresi kenarı (2'nin kuvveti olmalı: radix-2 FFT)
-const AGIR_PERIYOT   = 2;     // FFT + ısı haritası her 2. karede — 30 fps'te bile rahat
+// Yerel FFT/spektrum yalnızca GÖRSELDİR (karar motorda verilir), bu yüzden
+// kare başına değil saniyede birkaç kez yenilenmesi yeter. 6: 60 fps'te
+// saniyede ~10 spektrum — göz için akıcı, CPU için ucuz.
+const AGIR_PERIYOT   = 6;
 
 // Moiré bandı: ekran piksel ızgarası ile kamera örgüsünün vurusu tipik olarak
 // 2–17 piksel periyotta belirir. f = 1/D olduğundan bant 0.06 … 0.45 çevrim/piksel.
@@ -434,13 +474,27 @@ const SALDIRI = {
   belirsiz:"belirsiz"
 };
 
-const KANALLAR = [
-  {ad:"moire",     etiket:"Moiré / ekran ızgarası",   agirlik:0.40, ipucu:SALDIRI.ekran},
-  {ad:"titreme",   etiket:"Zamansal titreme",         agirlik:0.18, ipucu:SALDIRI.ekran},
-  {ad:"keskinlik", etiket:"Keskinlik dağılımı",       agirlik:0.16, ipucu:SALDIRI.baski},
-  {ad:"parlama",   etiket:"Parlama / dinamik aralık", agirlik:0.14, ipucu:SALDIRI.baski},
-  {ad:"renk",      etiket:"Renk istatistiği",         agirlik:0.12, ipucu:SALDIRI.baski}
-];
+/* Kanal listesi burada SABİT DEĞİLDİR. Tarayıcı hiçbir kanalı taklit
+   etmez; kanallar, ağırlıkları ve skorları Python motorundan gelir
+   (bkz. bölüm 6). Böylece ekranda görünen sayı ile motorun ürettiği sayı
+   tanım gereği aynıdır. */
+const KANAL_ETIKET = {
+  moire:          "Moiré / ekran ızgarası",
+  genai_spektrum: "Üretici ağ büyütme kafesi",
+  sensor_izi:     "CFA / sensör izi",
+  harman_siniri:  "Harmanlama sınırı (dikiş)",
+  zamansal_genai: "Zamansal üretim kararsızlığı",
+  dct_jpeg:       "DCT / kuantalama kafesi",
+  residual:       "Yüksek geçiren kalıntı",
+  wavelet:        "Wavelet ölçek piramidi",
+  doku:           "Doku (LBP)",
+  keskinlik:      "Keskinlik dağılımı",
+  parlama:        "Parlama / dinamik aralık",
+  ekran_kenari:   "Ekran/kağıt çerçevesi",
+  sikistirma:     "Sıkıştırma (ELA)",
+  rppg:           "rPPG canlılık",
+  zamansal:       "Zamansal düzlemsellik"
+};
 
 /* =================================================================
    2) Küçük yardımcılar
@@ -821,114 +875,143 @@ function titremeOlc(){
 }
 
 /* =================================================================
-   6) KANAL SONUÇLARI VE FÜZYON
+   6) MOTOR İSTEMCİSİ — analiz TARAYICIDA YAPILMAZ.
+
+   Bu demonun eski sürümü beş kanalı JavaScript'te yeniden yazıyordu.
+   Bu yanlıştı: ekranda görünen sayılar Python motorunun ürettiği
+   sayılar DEĞİLDİ, sadece onlara benzemeye çalışan ayrı bir uygulamaydı
+   ve deepfake kanallarının hiçbirini içermiyordu.
+
+   Artık kare, motorun /deepfake_base64 ucuna gönderilir ve ekranda
+   yalnızca motorun döndürdüğü ölçümler gösterilir. Motor bağlı değilse
+   skor UYDURULMAZ; "motor bağlı değil" denir.
    ================================================================= */
-const sonuclar = {};
-KANALLAR.forEach(k => sonuclar[k.ad] = {skor:0, guven:0, kanit:"", olcumler:""});
+const MOTOR_ADRES = (new URLSearchParams(location.search)).get("motor")
+                 || "http://127.0.0.1:8010";
+const MOTOR_ARALIK_MS   = 900;   // iki analiz arasında en az bu kadar beklenir
+const MOTOR_JPEG_KALITE = 0.92;
+const MOTOR_MAKS_KENAR  = 768;   // gönderilen karenin uzun kenarı (hız sınırı)
+const MOTOR_ZAMAN_ASIMI = 15000;
+
+const motor = {
+  bagli:false, mesgul:false, sonIstek:0, hata:"",
+  sonuc:null, isiResmi:null, gecikmeMs:0, istekSayisi:0, saglik:null
+};
 
 let riskEma = 0, riskHam = 0, ilkOlcum = true;
 
-function kanallariHesapla(agirKare, kaynakTuru, kontrast, n){
-  const geometriGuven = (n >= 256 ? 1.0 : 0.7) * kis(kontrast / 0.05, 0, 1);
-
-  // --- moiré ---
-  if(agirKare && moireDurum.gecerli){
-    const d = moireDurum;
-    const skor = 0.55 * sigmoidEsik(d.zTepe, MOIRE_Z_ESIK, MOIRE_Z_KESKIN)
-               + 0.45 * sigmoidEsik(d.bantOran, MOIRE_BANT_ESIK, MOIRE_BANT_KESKIN);
-    sonuclar.moire.skor = skor;
-    sonuclar.moire.guven = geometriGuven;
-    sonuclar.moire.kanit = "Merkez " + n + "×" + n + " penceresinde " + sayi(d.fTepe, 3) +
-      " çevrim/piksel (periyot ≈ " + sayi(d.periyot, 1) + " px) tepesi; radyal zemine göre z = " +
-      sayi(d.zTepe, 1) + " σ, bant enerji oranı " + sayi(100 * d.bantOran, 1) + "%.";
-    sonuclar.moire.olcumler = "z=" + sayi(d.zTepe, 1) + " · f=" + sayi(d.fTepe, 3);
+function motorBanner(){
+  const el = document.getElementById("motor-durum");
+  if(!el) return;
+  if(motor.bagli){
+    const n = motor.saglik && motor.saglik.deepfake_kanallari
+            ? motor.saglik.deepfake_kanallari.length : 0;
+    el.className = "motor-serit bagli";
+    el.innerHTML = '<span class="nokta"></span><span>motor bağlı · ' +
+      MOTOR_ADRES + ' · ' + n + ' deepfake kanalı · ' +
+      (motor.gecikmeMs ? sayi(motor.gecikmeMs, 0) + ' ms/analiz' : 'ölçülüyor…') +
+      '</span>';
+  }else{
+    el.className = "motor-serit kopuk";
+    el.innerHTML = '<span class="nokta"></span><span><b>Motor bağlı değil.</b> ' +
+      'Skorlar gösterilmiyor — bu demo tarayıcıda analiz taklidi yapmaz. ' +
+      'Başlatmak için: <code>py -3 -m uvicorn service.app:app --port 8010</code>' +
+      (motor.hata ? ' <span class="ince">(' + motor.hata + ')</span>' : '') +
+      '</span>';
   }
+}
 
-  // --- keskinlik ---
-  {
-    const bulanik = sigmoidAlt(olcum.lapVar, LAP_VAR_ESIK, LAP_VAR_KESKIN);
-    const duz = sigmoidAlt(olcum.blokCV, BLOK_CV_ESIK, BLOK_CV_KESKIN);
-    sonuclar.keskinlik.skor = 0.45 * bulanik + 0.55 * duz;
-    sonuclar.keskinlik.guven = geometriGuven;
-    sonuclar.keskinlik.kanit = "Laplasyen varyansı " + sayi(olcum.lapVar, 1) + " (eşik " +
-      sayi(LAP_VAR_ESIK, 0) + "), blok bazlı değişim katsayısı " + sayi(olcum.blokCV, 2) +
-      " (eşik " + sayi(BLOK_CV_ESIK, 2) + ") — düşük CV tek düzlemli yüzey demektir.";
-    sonuclar.keskinlik.olcumler = "lapVar=" + sayi(olcum.lapVar, 0) + " · CV=" + sayi(olcum.blokCV, 2);
+async function motorSaglik(){
+  try{
+    const c = new AbortController();
+    const zt = setTimeout(() => c.abort(), 4000);
+    const y = await fetch(MOTOR_ADRES + "/saglik", {signal:c.signal});
+    clearTimeout(zt);
+    if(!y.ok) throw new Error("HTTP " + y.status);
+    motor.saglik = await y.json();
+    motor.bagli = true;
+    motor.hata = "";
+    katmanPaneliKur(motor.saglik.deepfake_katmanlari || []);
+  }catch(err){
+    motor.bagli = false;
+    motor.hata = err.name === "AbortError" ? "zaman aşımı" : err.message;
   }
+  motorBanner();
+}
 
-  // --- parlama ---
-  {
-    const lekeler = sigmoidEsik(olcum.parlamaOran, PARLAMA_ORAN_ESIK, PARLAMA_ORAN_KESKIN);
-    const dar = sigmoidAlt(olcum.dinamikAralik, DINAMIK_ESIK, DINAMIK_KESKIN);
-    sonuclar.parlama.skor = 0.6 * lekeler + 0.4 * dar;
-    sonuclar.parlama.guven = geometriGuven;
-    sonuclar.parlama.kanit = "Aşırı parlak + düşük doygunluk piksel oranı %" +
-      sayi(100 * olcum.parlamaOran, 2) + " (eşik %" + sayi(100 * PARLAMA_ORAN_ESIK, 1) +
-      "), dinamik aralık " + sayi(olcum.dinamikAralik, 2) + ".";
-    sonuclar.parlama.olcumler = "parlama=%" + sayi(100 * olcum.parlamaOran, 2) +
-      " · aralık=" + sayi(olcum.dinamikAralik, 2);
+/* Gönderilecek kareyi hazırlar. Uzun kenar MOTOR_MAKS_KENAR'ı aşarsa
+   küçültülür; bu bilinçli bir ödünleşmedir (hız), ve küçültme moiré/kafes
+   izlerini zayıflatabileceği için oran raporlanır. */
+function motorKareBase64(){
+  if(!isCanvas.width || !isCanvas.height) return null;
+  const uzun = Math.max(isCanvas.width, isCanvas.height);
+  const olcek = Math.min(1, MOTOR_MAKS_KENAR / uzun);
+  let kaynakTuval = isCanvas;
+  if(olcek < 1){
+    if(!motorKareBase64.tmp) motorKareBase64.tmp = document.createElement("canvas");
+    const t = motorKareBase64.tmp;
+    t.width  = Math.max(1, Math.round(isCanvas.width  * olcek));
+    t.height = Math.max(1, Math.round(isCanvas.height * olcek));
+    t.getContext("2d").drawImage(isCanvas, 0, 0, t.width, t.height);
+    kaynakTuval = t;
   }
-
-  // --- renk ---
-  {
-    const duzRenk = sigmoidAlt(olcum.satStd, SAT_STD_ESIK, SAT_STD_KESKIN);
-    const mavi = sigmoidEsik(olcum.brOran, BR_ORAN_ESIK, BR_ORAN_KESKIN);
-    sonuclar.renk.skor = 0.55 * duzRenk + 0.45 * mavi;
-    sonuclar.renk.guven = geometriGuven * 0.9;
-    sonuclar.renk.kanit = "Doygunluk standart sapması " + sayi(olcum.satStd, 3) + " (eşik " +
-      sayi(SAT_STD_ESIK, 2) + "), B/R oranı " + sayi(olcum.brOran, 2) +
-      " — 1,0 üstü değer panel aydınlatmasına işaret eder.";
-    sonuclar.renk.olcumler = "satStd=" + sayi(olcum.satStd, 3) + " · B/R=" + sayi(olcum.brOran, 2);
+  try{
+    const url = kaynakTuval.toDataURL("image/jpeg", MOTOR_JPEG_KALITE);
+    return {b64:url.slice(url.indexOf(",") + 1), olcek:olcek};
+  }catch(err){
+    hataBildir("kare kodlanamadı: " + err.message);
+    return null;
   }
+}
 
-  // --- zamansal titreme ---
-  {
-    const t = titremeOlc();
-    const durgun = kaynakTuru === "goruntu";
-    const skor = durgun ? 0 : sigmoidEsik(t.oran, TITREME_ESIK, TITREME_KESKIN);
-    let guven = 0;
-    if(!durgun && t.uzunluk > 0){
-      guven = kis((t.adet - TITREME_MIN_KARE) / (TITREME_TAM_KARE - TITREME_MIN_KARE), 0, 1);
-      // Sinyal kuantalama gürültüsü seviyesindeyse yargıya varmayız.
-      guven *= kis(t.bagilStd / 0.0015, 0, 1);
+/* Dönüş: arayüzün tazelenmesi gerekiyorsa true. */
+async function motoraSor(){
+  if(motor.mesgul) return false;
+  const simdi = performance.now();
+  if(simdi - motor.sonIstek < MOTOR_ARALIK_MS) return false;
+  const kare = motorKareBase64();
+  if(!kare) return false;
+
+  motor.mesgul = true;
+  motor.sonIstek = simdi;
+  const t0 = performance.now();
+  try{
+    const c = new AbortController();
+    const zt = setTimeout(() => c.abort(), MOTOR_ZAMAN_ASIMI);
+    const y = await fetch(MOTOR_ADRES + "/deepfake_base64", {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({base64:kare.b64, dosya_adi:"kare.jpg", isi_haritasi:true}),
+      signal:c.signal
+    });
+    clearTimeout(zt);
+    if(!y.ok) throw new Error("HTTP " + y.status);
+    const veri = await y.json();
+    motor.sonuc = veri;
+    motor.gecikmeMs = performance.now() - t0;
+    motor.istekSayisi++;
+    motor.bagli = true;
+    motor.hata = "";
+    motor.gonderimOlcegi = kare.olcek;
+
+    if(veri.isi_haritasi_png_base64){
+      const img = new Image();
+      img.onload = () => { motor.isiResmi = img; };
+      img.src = "data:image/png;base64," + veri.isi_haritasi_png_base64;
     }
-    sonuclar.titreme.skor = skor;
-    sonuclar.titreme.guven = guven;
-    sonuclar.titreme.kanit = durgun
-      ? "Durgun görüntü: zaman serisi yok, kanal karardan çıkarıldı (güven = 0)."
-      : "Son " + t.uzunluk + " karenin parlaklık serisinde f > " + sayi(TITREME_F_ALT, 2) +
-        " çevrim/kare enerji payı %" + sayi(100 * t.oran, 1) + ", bağıl salınım %" +
-        sayi(100 * t.bagilStd, 2) + ".";
-    sonuclar.titreme.olcumler = "yüksekF=%" + sayi(100 * t.oran, 0) + " · n=" + t.uzunluk;
-  }
 
-  // --- füzyon: güvenle ağırlıklandırılmış ortalama ---
-  let pay = 0, paydaAgirlik = 0, guvenToplam = 0, agirlikToplam = 0;
-  let enBuyukKatki = -1, baskinKanal = null;
-  for(const k of KANALLAR){
-    const s = sonuclar[k.ad];
-    const wc = k.agirlik * s.guven;
-    pay += wc * s.skor;
-    paydaAgirlik += wc;
-    guvenToplam += k.agirlik * s.guven;
-    agirlikToplam += k.agirlik;
-    const katki = wc * s.skor;
-    if(katki > enBuyukKatki){ enBuyukKatki = katki; baskinKanal = k; }
+    riskHam = Number(veri.risk_skoru) || 0;
+    if(ilkOlcum){ riskEma = riskHam; ilkOlcum = false; }
+    else riskEma += EMA_ALFA * (riskHam - riskEma);
+  }catch(err){
+    motor.bagli = false;
+    motor.hata = err.name === "AbortError" ? "zaman aşımı" : err.message;
+    motor.sonuc = null;
+  }finally{
+    motor.mesgul = false;
+    motorBanner();
   }
-  riskHam = paydaAgirlik > 1e-6 ? 100 * pay / paydaAgirlik : 0;
-  if(ilkOlcum){ riskEma = riskHam; ilkOlcum = false; }
-  else riskEma += EMA_ALFA * (riskHam - riskEma);
-
-  const fuzyonGuven = agirlikToplam > 0 ? guvenToplam / agirlikToplam : 0;
-  let sonuc = SONUC.gercek, karar = KARAR.kabul;
-  if(riskEma >= RISK_YUKSEK){ sonuc = SONUC.yuksek; karar = KARAR.red; }
-  else if(riskEma >= RISK_SUPHE){ sonuc = SONUC.supheli; karar = KARAR.incele; }
-
-  let saldiri = SALDIRI.yok;
-  if(riskEma >= RISK_SUPHE && baskinKanal){
-    saldiri = fuzyonGuven < 0.25 ? SALDIRI.belirsiz : baskinKanal.ipucu;
-  }
-  return {sonuc:sonuc, karar:karar, saldiri:saldiri, guven:fuzyonGuven, baskin:baskinKanal};
+  return true;
 }
 
 /* =================================================================
@@ -1288,53 +1371,118 @@ function spektrumCiz(){
 }
 
 /* =================================================================
-   9) ARAYÜZ GÜNCELLEME
+   9) ARAYÜZ GÜNCELLEME — yalnızca motorun döndürdüğü değerler yazılır.
    ================================================================= */
-const kanalDOM = {};
-(function kanallariKur(){
-  const kap = document.getElementById("kanallar");
-  KANALLAR.forEach(k => {
-    const el = document.createElement("div");
-    el.className = "kanal";
-    el.innerHTML =
-      '<div class="kanal-ust"><span class="kanal-ad">' + k.etiket +
-      '<span class="agirlik">w=' + k.agirlik.toFixed(2).replace(".", ",") + '</span></span>' +
-      '<span class="kanal-deger">0,00</span></div>' +
-      '<div class="kanal-cubuk"><div class="dolgu"></div></div>' +
-      '<div class="kanal-guven">güven 0,00 · —</div>';
-    kap.appendChild(el);
-    kanalDOM[k.ad] = {kok:el, deger:el.querySelector(".kanal-deger"),
-                      dolgu:el.querySelector(".dolgu"), guven:el.querySelector(".kanal-guven")};
-  });
-})();
-
-const elRiskSayi = document.getElementById("risk-sayi");
-const elRiskSonuc = document.getElementById("risk-sonuc");
-const elRiskKarar = document.getElementById("risk-karar");
-const elRiskDolgu = document.getElementById("risk-dolgu");
-const elRozetSkor = document.getElementById("rozet-skor");
-const elRozetEtiket = document.getElementById("rozet-etiket");
+const elRiskSayi   = document.getElementById("risk-sayi");
+const elRiskSonuc  = document.getElementById("risk-sonuc");
+const elRiskKarar  = document.getElementById("risk-karar");
+const elRiskDolgu  = document.getElementById("risk-dolgu");
+const elRozetSkor  = document.getElementById("rozet-skor");
+const elRozetEtiket= document.getElementById("rozet-etiket");
 const elRozetKarar = document.getElementById("rozet-karar");
-const elKanitlar = document.getElementById("kanitlar");
+const elKanitlar   = document.getElementById("kanitlar");
+const elKanallar   = document.getElementById("kanallar");
+const elKatmanlar  = document.getElementById("katmanlar");
 
-function arayuzGuncelle(fuzyon){
-  const r = Math.round(riskEma);
-  elRiskSayi.textContent = r;
-  elRozetSkor.textContent = r;
-  elRiskSonuc.textContent = fuzyon.sonuc;
-  elRozetEtiket.textContent = fuzyon.sonuc;
-  elRiskKarar.textContent = fuzyon.karar;
-  elRozetKarar.textContent = fuzyon.karar;
-  elRiskDolgu.style.width = kis(riskEma, 0, 100) + "%";
-  const renk = riskEma >= RISK_YUKSEK ? "var(--accent)"
-             : (riskEma >= RISK_SUPHE ? "color-mix(in srgb, var(--accent) 60%, var(--accent-2))"
-                                      : "var(--accent-2)");
-  elRiskDolgu.style.background = renk;
+function katmanPaneliKur(katmanlar){
+  if(!elKatmanlar) return;
+  if(!katmanlar || !katmanlar.length){ elKatmanlar.innerHTML = ""; return; }
+  elKatmanlar.innerHTML = katmanlar.map((k, i) =>
+    '<div class="katman" data-ad="' + (k.katman || k.ad) + '">' +
+      '<div class="katman-ust">' +
+        '<span class="katman-ad">' + (i + 1) + '. ' + k.baslik + '</span>' +
+        '<span class="katman-durum">—</span>' +
+      '</div>' +
+      '<div class="kanal-cubuk"><div class="dolgu"></div></div>' +
+    '</div>').join("");
+}
 
-  document.getElementById("ro-saldiri").textContent = fuzyon.saldiri;
-  document.getElementById("ro-guven").textContent = sayi(fuzyon.guven, 2);
-  document.getElementById("ro-ham").textContent = sayi(riskHam, 1);
+function katmanlariGuncelle(suzgec){
+  if(!elKatmanlar) return;
+  const liste = (suzgec && suzgec.katmanlar) || [];
+  // Panel /saglik cevabiyla kurulur; o istek basarisiz olduysa ilk analiz
+  // sonucundan kurulur, boylece katmanlar hicbir kosulda bos kalmaz.
+  if(liste.length && !elKatmanlar.querySelector(".katman")) katmanPaneliKur(liste);
+  liste.forEach(k => {
+    // NOT: /saglik katman kimligini "ad", analiz sonucu ise "katman"
+    // anahtariyla dondurur. Ikisini de kabul ediyoruz ki panel, hangi ucun
+    // once cevap verdiginden bagimsiz olarak dolsun.
+    const kimlik = k.katman || k.ad;
+    const el = elKatmanlar.querySelector('.katman[data-ad="' + kimlik + '"]');
+    if(!el) return;
+    const durum = el.querySelector(".katman-durum");
+    const dolgu = el.querySelector(".dolgu");
+    if(!k.olculdu){
+      durum.textContent = "ölçülemedi";
+      durum.className = "katman-durum yok";
+      dolgu.style.width = "0%";
+    }else{
+      durum.textContent = (k.takildi ? "TAKILDI " : "geçti ") + sayi(k.skor, 2);
+      durum.className = "katman-durum " + (k.takildi ? "takildi" : "gecti");
+      dolgu.style.width = (100 * k.skor) + "%";
+      dolgu.style.background = k.takildi ? "var(--accent)" : "var(--accent-2)";
+    }
+  });
+}
 
+const kanalDOM = {};
+function kanalPaneliGuncelle(kanallar){
+  if(!elKanallar) return;
+  kanallar.forEach(c => {
+    let dom = kanalDOM[c.kanal];
+    if(!dom){
+      const el = document.createElement("div");
+      el.className = "kanal";
+      el.innerHTML =
+        '<div class="kanal-ust"><span class="kanal-ad">' +
+          (KANAL_ETIKET[c.kanal] || c.kanal) + '</span>' +
+        '<span class="kanal-deger">0,00</span></div>' +
+        '<div class="kanal-cubuk"><div class="dolgu"></div></div>' +
+        '<div class="kanal-guven">—</div>';
+      elKanallar.appendChild(el);
+      dom = kanalDOM[c.kanal] = {
+        kok:el,
+        deger:el.querySelector(".kanal-deger"),
+        dolgu:el.querySelector(".dolgu"),
+        guven:el.querySelector(".kanal-guven")
+      };
+    }
+    const atlandi = c.hata || c.guven <= 0;
+    dom.deger.textContent = atlandi ? "—" : sayi(c.saldiri_skoru, 2);
+    dom.dolgu.style.width = atlandi ? "0%" : (100 * c.saldiri_skoru) + "%";
+    dom.guven.textContent = atlandi
+      ? (c.hata ? "atlandı · " + c.hata : "güven 0 · karara katılmıyor")
+      : "güven " + sayi(c.guven, 2) + " · " + sayi(c.sure_ms, 0) + " ms";
+    dom.kok.classList.toggle("pasif", !!atlandi);
+  });
+}
+
+function bosArayuz(){
+  elRiskSayi.textContent = "—";
+  elRozetSkor.textContent = "—";
+  elRiskSonuc.textContent = "MOTOR YOK";
+  elRozetEtiket.textContent = "MOTOR YOK";
+  elRiskKarar.textContent = "—";
+  elRozetKarar.textContent = "—";
+  elRiskDolgu.style.width = "0%";
+  document.getElementById("ro-saldiri").textContent = "—";
+  document.getElementById("ro-guven").textContent = "—";
+  document.getElementById("ro-ham").textContent = "—";
+  elKanitlar.innerHTML =
+    '<div class="kanit"><span class="metin">Motor bağlı değil. Bu demo ' +
+    'tarayıcıda analiz taklidi yapmaz; skor üretmek yerine boş bırakır.' +
+    '</span></div>';
+  Object.values(kanalDOM).forEach(d => {
+    d.deger.textContent = "—";
+    d.dolgu.style.width = "0%";
+    d.kok.classList.add("pasif");
+  });
+  katmanlariGuncelle(null);
+}
+
+function arayuzGuncelle(){
+  // Yerel spektrum okumaları: bunlar tarayıcıda ölçülür ve GÖRSELDİR;
+  // karara girmezler. Motor kendi moiré ölçümünü ayrıca yapar.
   document.getElementById("ro-frek").textContent =
     moireDurum.gecerli ? sayi(moireDurum.fTepe, 3) + " ç/px" : "—";
   document.getElementById("ro-periyot").textContent =
@@ -1344,25 +1492,39 @@ function arayuzGuncelle(fuzyon){
   document.getElementById("ro-bant").textContent =
     moireDurum.gecerli ? "%" + sayi(100 * moireDurum.bantOran, 1) : "—";
 
-  KANALLAR.forEach(k => {
-    const s = sonuclar[k.ad], dom = kanalDOM[k.ad];
-    dom.deger.textContent = sayi(s.skor, 2);
-    dom.dolgu.style.width = (100 * s.skor) + "%";
-    dom.guven.textContent = "güven " + sayi(s.guven, 2) + " · " + (s.olcumler || "—");
-    dom.kok.classList.toggle("pasif", s.guven < 0.05);
-  });
+  const v = motor.sonuc;
+  if(!motor.bagli || !v){ bosArayuz(); return; }
 
-  // kanıt: katkısı en büyük üç kanal
-  const sirali = KANALLAR.slice().sort((a, b) =>
-    (b.agirlik * sonuclar[b.ad].guven * sonuclar[b.ad].skor) -
-    (a.agirlik * sonuclar[a.ad].guven * sonuclar[a.ad].skor));
-  let html = "";
-  sirali.slice(0, 3).forEach(k => {
-    if(!sonuclar[k.ad].kanit) return;
-    html += '<div class="kanit"><span class="kanal-etiket">' + k.ad +
-            '</span><span class="metin">' + sonuclar[k.ad].kanit + "</span></div>";
-  });
-  elKanitlar.innerHTML = html || '<div class="kanit"><span class="metin">ölçüm bekleniyor…</span></div>';
+  const r = Math.round(riskEma);
+  elRiskSayi.textContent = r;
+  elRozetSkor.textContent = r;
+  elRiskSonuc.textContent = v.analiz_sonucu;
+  elRozetEtiket.textContent = v.analiz_sonucu;
+  elRiskKarar.textContent = v.karar;
+  elRozetKarar.textContent = v.karar;
+  elRiskDolgu.style.width = kis(riskEma, 0, 100) + "%";
+  elRiskDolgu.style.background = riskEma >= RISK_YUKSEK ? "var(--accent)"
+    : (riskEma >= RISK_SUPHE
+        ? "color-mix(in srgb, var(--accent) 60%, var(--accent-2))"
+        : "var(--accent-2)");
+
+  document.getElementById("ro-saldiri").textContent = v.saldiri_turu;
+  document.getElementById("ro-guven").textContent = sayi(v.guven_skoru, 2);
+  document.getElementById("ro-ham").textContent = sayi(riskHam, 1);
+
+  kanalPaneliGuncelle(v.kanallar || []);
+  katmanlariGuncelle(v.suzgec);
+
+  const kanit = v.kanit || [];
+  elKanitlar.innerHTML = kanit.length
+    ? kanit.slice(0, 4).map(k => {
+        const ayrac = k.indexOf(":");
+        const etiket = ayrac > 0 ? k.slice(0, ayrac) : "motor";
+        const metin  = ayrac > 0 ? k.slice(ayrac + 1) : k;
+        return '<div class="kanit"><span class="kanal-etiket">' + etiket +
+               '</span><span class="metin">' + metin + "</span></div>";
+      }).join("")
+    : '<div class="kanit"><span class="metin">ölçüm bekleniyor…</span></div>';
 }
 
 /* =================================================================
@@ -1383,31 +1545,30 @@ function dongu(){
     while(n > 32 && (n > isCanvas.width || n > isCanvas.height)) n >>= 1;
     const x = (isCanvas.width - n) >> 1, y = (isCanvas.height - n) >> 1;
     roi = {x:x, y:y, n:n};
-    let img = null;
-    try{ img = isCtx.getImageData(x, y, n, n); }
-    catch(err){ hataBildir("tuval okunamadı (güvenlik): " + err.message); kaynak.hazir = false; }
-    if(img){
-      pencereOlc(img, n);
-      parlaklikSerisi.push(olcum.ortParlaklik);
-      if(parlaklikSerisi.length > 64) parlaklikSerisi.shift();
 
-      // kontrast: pencerenin standart sapması — güvenin temel bileşeni
-      let vr = 0;
-      for(let i = 0; i < n * n; i++){
-        const dv = olcum.gri[i] - olcum.ortParlaklik; vr += dv * dv;
-      }
-      const kontrast = Math.sqrt(vr / (n * n));
-
-      const agirKare = (kareSayaci % AGIR_PERIYOT) === 0;
-      if(agirKare){
+    // Karar motorda verildiği için tarayıcının her karede ölçüm yapmasına
+    // gerek yok. Pahalı yerel iş (getImageData + 256² istatistik + JS FFT)
+    // yalnızca AGIR_PERIYOT'ta bir yapılır; aradaki karelerde sadece sahne
+    // çizilir. Bu, eski sürümdeki gereksiz kare başına yükü kaldırır.
+    const agirKare = (kareSayaci % AGIR_PERIYOT) === 0;
+    if(agirKare){
+      let img = null;
+      try{ img = isCtx.getImageData(x, y, n, n); }
+      catch(err){ hataBildir("tuval okunamadı (güvenlik): " + err.message); kaynak.hazir = false; }
+      if(img){
+        pencereOlc(img, n);
+        parlaklikSerisi.push(olcum.ortParlaklik);
+        if(parlaklikSerisi.length > 64) parlaklikSerisi.shift();
         moireAnaliz(olcum.gri, n, true);
         spektrumCiz();
+        arayuzGuncelle();
       }
-      const kaynakTuru = kaynak.tur === "goruntu" ? "goruntu" : "video";
-      const fuzyon = kanallariHesapla(agirKare, kaynakTuru, kontrast, n);
-      arayuzGuncelle(fuzyon);
-      kareSayaci++;
     }
+    // Analiz motorda yapılır; istek kısıtlıdır ve aynı anda tek istek uçar.
+    // Cevap gelene kadar ekranda bir önceki ÖLÇÜM durur; uydurma ara değer
+    // üretilmez. İstek gerçekten gönderildiyse arayüz tazelenir.
+    motoraSor().then(tazele => { if(tazele) arayuzGuncelle(); });
+    kareSayaci++;
   }
   sahneCiz(roi);
   isSuresi = isSuresi * 0.9 + (performance.now() - t0) * 0.1;
@@ -1530,6 +1691,10 @@ document.addEventListener("keydown", e => {
   else if(k === "t"){ document.getElementById("btn-tema").click(); }
   else if(k === "f"){ document.getElementById("btn-tam").click(); }
 });
+
+/* Motor sağlığı: açılışta ve bağlantı koptuğunda periyodik denenir. */
+motorSaglik();
+setInterval(() => { if(!motor.bagli) motorSaglik(); }, 5000);
 
 /* =================================================================
    13) BAŞLANGIÇ

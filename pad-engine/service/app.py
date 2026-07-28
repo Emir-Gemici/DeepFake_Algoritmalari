@@ -31,6 +31,7 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
 from pad.base import kayitli_kanallar  # noqa: E402
+from pad.deepfake import DeepfakeSuzgeci  # noqa: E402
 from pad.engine import PadEngine  # noqa: E402
 from pad.heatmap import kapla  # noqa: E402
 from pad.io_utils import baglam_bytes, png_base64  # noqa: E402
@@ -43,6 +44,7 @@ app.add_middleware(
 )
 
 _MOTOR: PadEngine | None = None
+_SUZGEC: DeepfakeSuzgeci | None = None
 
 
 def motor() -> PadEngine:
@@ -50,6 +52,14 @@ def motor() -> PadEngine:
     if _MOTOR is None:
         _MOTOR = PadEngine()
     return _MOTOR
+
+
+def suzgec() -> DeepfakeSuzgeci:
+    """Deepfake matematiksel süzgeci (5 katman, model yok)."""
+    global _SUZGEC
+    if _SUZGEC is None:
+        _SUZGEC = DeepfakeSuzgeci()
+    return _SUZGEC
 
 
 class Base64Girdi(BaseModel):
@@ -63,11 +73,21 @@ VIDEO_UZANTILARI = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"}
 
 @app.get("/saglik")
 def saglik():
+    from pad.channels import DEEPFAKE_SIRA, VARSAYILAN_SIRA
+    from pad.deepfake import KATMANLAR
+
     return {
         "durum": "ayakta",
         "arac": TOOL_NAME,
         "model_surumu": MODEL_VERSION,
+        "model_kullanildi": False,
         "kanallar": kayitli_kanallar(),
+        "pad_kanallari": list(VARSAYILAN_SIRA),
+        "deepfake_kanallari": list(DEEPFAKE_SIRA),
+        "deepfake_katmanlari": [
+            {"ad": k.ad, "baslik": k.baslik, "kanallar": list(k.kanallar)}
+            for k in KATMANLAR
+        ],
     }
 
 
@@ -146,6 +166,61 @@ def analiz_base64(girdi: Base64Girdi):
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"base64 çözülemedi: {e}")
     return _analiz_et(ctx, girdi.isi_haritasi)
+
+
+def _suzgec_calistir(ctx, isi_iste: bool) -> dict:
+    s = suzgec()
+    rapor = s.calistir(ctx)
+    cikti = rapor.to_contract()
+    if isi_iste:
+        heat = s.son_isi_haritasi()
+        if heat is not None:
+            kapli = kapla(ctx.primary.bgr, heat, alpha=0.55)
+            cikti["isi_haritasi_png_base64"] = png_base64(kapli)
+    return cikti
+
+
+@app.post("/deepfake_base64")
+def deepfake_base64(girdi: Base64Girdi):
+    """
+    Deepfake matematiksel süzgeci — tarayıcı demosunun kullandığı uç.
+
+    `/analiz_base64`ten farkı: sunum saldırısı motoru yerine 5 katmanlı
+    deepfake süzgecini çalıştırır ve sözleşmeye `suzgec` anahtarı altında
+    katman dökümünü ekler.
+    """
+    try:
+        ham = base64.b64decode(girdi.base64)
+        ctx = baglam_bytes(ham, girdi.dosya_adi)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"base64 çözülemedi: {e}")
+    return _suzgec_calistir(ctx, girdi.isi_haritasi)
+
+
+@app.post("/deepfake")
+async def deepfake(dosya: UploadFile = File(...), isi_haritasi: bool = False):
+    """Multipart dosya (görüntü veya video) ile deepfake süzgeci."""
+    from pad.io_utils import baglam_olustur
+
+    veri = await dosya.read()
+    ad = dosya.filename or "yukleme"
+    uzanti = os.path.splitext(ad)[1].lower()
+    if uzanti in VIDEO_UZANTILARI:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=uzanti) as tf:
+            tf.write(veri)
+            gecici = tf.name
+        try:
+            return _suzgec_calistir(baglam_olustur(gecici), isi_haritasi)
+        finally:
+            try:
+                os.unlink(gecici)
+            except OSError:
+                pass
+    try:
+        ctx = baglam_bytes(veri, ad)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return _suzgec_calistir(ctx, isi_haritasi)
 
 
 # çalıştırma: py -3 -m uvicorn service.app:app --host 0.0.0.0 --port 8010 --reload
