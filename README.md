@@ -1,4 +1,4 @@
-# DeepFake Algoritmaları — Modelsiz Matematiksel Tespit (`v1.3.0`)
+# DeepFake Algoritmaları — Modelsiz Matematiksel Tespit (`v1.4.0`)
 
 [English README](README.en.md) · [Sürüm Geçmişi / Changelog](CHANGELOG.md) · [PAD Engine Rehberi](pad-engine/README.md)
 
@@ -57,7 +57,9 @@ pip install -e ".[all]"
 ```bash
 pad-engine kanallar
 pad-engine deepfake supheli.jpg --profil profiles/thresholds.synthetic.default.json --pano pano.png --json cikti.json
-pad-engine analiz foto.jpg --json pad_cikti.json
+pad-engine analiz foto.jpg --json pad_cikti.json --html pad_rapor.html
+pad-engine tam supheli.jpg --paralel --html birlesik_rapor.html --json tam.json
+pad-engine tara ./ornekler --mod tam --paralel 4 --jsonl rapor.jsonl --csv ozet.csv
 pad-engine sunucu --demo    # API + demo: http://127.0.0.1:8010/demo/
 ```
 Otomasyon çıkış kodları: `KABUL → 0`, `INSAN_INCELEMESI → 2`, `RED → 3`.
@@ -114,6 +116,7 @@ hat = HybridPipeline(
 | `1.1.0` | `v1` / `v1.1.0` | Gerçek veri seti adaptörü (`FaceForensics++`, `Celeb-DF`, `GenImage`, `CASIA-FASD`, CSV), sürümlü `thresholds.json` profili ve güven dağılımları. |
 | `1.2.0` | `v1` / `v1.2.0` | REST API sertleştirme (boyut/MIME/magic-byte, CORS, garantili geçici dosya temizliği), iki modlu demo, ısı haritası düzeltmesi ve `Dockerfile`. |
 | `1.3.0` | `v1` / `v1.3.0` | Türkçe/İngilizce açık kaynak dokümantasyon, `CHANGELOG.md` ve opsiyonel `ExternalVerifier` / `HybridPipeline` sözleşmesi. |
+| `1.4.0` | `v1` / `v1.4.0` | Tek geçişli `UnifiedAnalyzer` (`tam`, 15 kanal tekrarsız), deterministik paralel çalıştırma, thread-safe yüz takibi + SHA-256, çevrimdışı etkileşimli HTML rapor (`--html`), toplu klasör tarayıcı (`tara`), bloklamayan FastAPI eşzamanlılığı + istek bazlı ısı haritası izolasyonu ve 3 modlu demo. |
 
 ---
 

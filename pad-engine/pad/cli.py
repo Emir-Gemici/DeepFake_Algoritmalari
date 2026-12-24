@@ -164,6 +164,38 @@ def suzgec_yazdir(rapor, renk: Renk) -> None:
     print()
 
 
+def tam_yazdir(birlesik, renk: Renk) -> None:
+    """Tek geçişli PAD + Deepfake birleşik raporu çıktısı."""
+    print()
+    print(renk.bakir(renk.kalin("  PAD Engine · Birleşik Tek Geçişli Analiz (PAD + Deepfake)")))
+    print(renk.gri(f"  {birlesik.benzersiz_kanal_sayisi} benzersiz kanal tek seferde çalıştırıldı — model kullanılmadı"))
+    print(renk.gri(f"  kaynak: {birlesik.pad.kaynak}"))
+    print()
+    print(f"  BİRLEŞİK RİSK  {_risk_cubugu(birlesik.birlesik_risk, renk)}  "
+          f"{renk.kalin(f'{birlesik.birlesik_risk:.0f}/100')}")
+    print(f"  BİRLEŞİK KARAR {_karar_renk(renk, birlesik.birlesik_karar, birlesik.birlesik_karar)}   "
+          f"BULGU: {renk.kalin(birlesik.birincil_bulgu)}   süre: {birlesik.elapsed_ms:.0f}ms")
+    print()
+    print(renk.gri("  " + birlesik.aciklama))
+    print()
+    print(f"  • PAD Motoru       : {birlesik.pad.risk_score:5.1f}/100  {birlesik.pad.decision:<16s}  ({birlesik.pad.attack_type})")
+    print(f"  • Deepfake Süzgeci : {birlesik.deepfake.risk:5.1f}/100  {birlesik.deepfake.karar:<16s}  ({birlesik.deepfake.pad.attack_type})")
+    print()
+    print(renk.bakir("  Süzgeç katmanları (Deepfake)"))
+    for i, k in enumerate(birlesik.deepfake.katmanlar, start=1):
+        if not k.olculdu:
+            durum = renk.gri("ölçülemedi")
+            skor = renk.gri("  — ")
+        elif k.takildi:
+            durum = renk.kirmizi("TAKILDI")
+            skor = renk.kirmizi(f"{k.skor:.2f}")
+        else:
+            durum = renk.yesil("geçti")
+            skor = renk.yesil(f"{k.skor:.2f}")
+        print(f"    {i}. {k.baslik:<32s} {skor}  güven {k.guven:.2f}  {durum}")
+    print()
+
+
 def komut_kanallar(renk: Renk) -> int:
     print(renk.bakir(renk.kalin("\n  Kayıtlı analiz kanalları\n")))
     print(renk.gri(f"  {'kanal':16s} PAD   deepfake  tür       yükler"))
@@ -200,8 +232,10 @@ def main(argv=None) -> int:
         p.add_argument("--json", dest="json_yol", default=None)
         p.add_argument("--isi", dest="isi_yol", default=None)
         p.add_argument("--pano", dest="pano_yol", default=None)
+        p.add_argument("--html", dest="html_yol", default=None, help="çevrimdışı etkileşimli HTML rapor")
         p.add_argument("--kanallar", default=None, help="virgülle ayrılmış kanal listesi")
         p.add_argument("--profil", default=None, help="sürümlü kalibrasyon profili (thresholds.json)")
+        p.add_argument("--paralel", action="store_true", help="kanalları deterministik paralel çalıştır")
         p.add_argument("--max-kare", type=int, default=60)
         return p
 
@@ -212,6 +246,23 @@ def main(argv=None) -> int:
             help="matematiksel deepfake süzgeci (FFT·DCT·kalıntı·wavelet·bütünlük)",
         )
     )
+    _ortak(
+        alt.add_parser(
+            "tam",
+            help="tek geçişli birleşik analiz (PAD + 5 katmanlı deepfake, 15 kanal)",
+        )
+    )
+
+    tara_p = alt.add_parser("tara", help="klasörü toplu olarak tara (JSONL + CSV)")
+    tara_p.add_argument("hedef", help="taranacak klasör veya tek dosya")
+    tara_p.add_argument("--mod", default="deepfake", choices=["deepfake", "pad", "tam"])
+    tara_p.add_argument("--jsonl", dest="jsonl_yol", default=None)
+    tara_p.add_argument("--csv", dest="csv_yol", default=None)
+    tara_p.add_argument("--profil", default=None)
+    tara_p.add_argument("--paralel", type=int, default=1, help="eşzamanlı dosya sayısı")
+    tara_p.add_argument("--max-kare", type=int, default=30)
+    tara_p.add_argument("--max-dosya", type=int, default=None)
+
     alt.add_parser("kanallar", help="kayıtlı kanalları listele")
     sunucu_p = alt.add_parser("sunucu", help="FastAPI REST servisini ve demoyu tek komutla başlat")
     sunucu_p.add_argument("--host", default="127.0.0.1")
@@ -225,6 +276,40 @@ def main(argv=None) -> int:
 
     if a.komut == "kanallar":
         return komut_kanallar(renk)
+
+    if a.komut == "tara":
+        from pad.batch import klasor_tara
+
+        if not os.path.exists(a.hedef):
+            print(renk.kirmizi(f"HATA: hedef bulunamadı: {a.hedef}"))
+            return 1
+        ozet = klasor_tara(
+            a.hedef,
+            mod=a.mod,
+            profil=a.profil,
+            jsonl_yolu=a.jsonl_yol,
+            csv_yolu=a.csv_yol,
+            max_kare=a.max_kare,
+            max_dosya=a.max_dosya,
+            paralel=max(1, int(a.paralel)),
+        )
+        print()
+        print(renk.bakir(renk.kalin(f"  Toplu Tarama Özeti  ·  mod={a.mod}")))
+        print(f"  toplam: {ozet.toplam}  başarılı: {ozet.basarili}  hatalı: {ozet.hatali}  süre: {ozet.sure_ms:.0f}ms")
+        print(f"  karar dağılımı: {ozet.karar_dagilimi}")
+        isaretli = sorted(
+            (r for r in ozet.sonuclar if r.durum == "ok" and r.risk_skoru is not None),
+            key=lambda x: -(x.risk_skoru or 0.0),
+        )[:5]
+        if isaretli:
+            print(renk.gri("  en yüksek riskli dosyalar:"))
+            for r in isaretli:
+                print(f"    {r.risk_skoru:5.1f}/100  {r.karar:<16s}  {os.path.basename(r.dosya)}")
+        if a.jsonl_yol:
+            print(renk.gri(f"  JSONL yazıldı: {a.jsonl_yol}"))
+        if a.csv_yol:
+            print(renk.gri(f"  CSV yazıldı:   {a.csv_yol}"))
+        return 0
 
     if a.komut == "sunucu":
         import uvicorn
@@ -242,34 +327,63 @@ def main(argv=None) -> int:
         print(renk.kirmizi(f"HATA: dosya bulunamadı: {a.dosya}"))
         return 1
 
+    from pad.io_utils import baglam_olustur
+
+    ctx = baglam_olustur(a.dosya, max_kare=a.max_kare)
     kanallar = a.kanallar.split(",") if a.kanallar else None
-    if a.komut == "deepfake":
+    rapor_nesnesi = None
+    if a.komut == "tam":
+        from pad.unified import UnifiedAnalyzer
+
+        birlesik = UnifiedAnalyzer(profil=a.profil, paralel=a.paralel).calistir(
+            ctx, isi_haritasi_yolu=a.isi_yol, pano_yolu=a.pano_yol
+        )
+        tam_yazdir(birlesik, renk)
+        sozlesme = birlesik.to_contract()
+        karar = birlesik.birlesik_karar
+        rapor_nesnesi = birlesik
+    elif a.komut == "deepfake":
         from pad.deepfake import DeepfakeSuzgeci
-        suzgec = DeepfakeSuzgeci(kanallar=kanallar, profil=a.profil)
-        suzgec_raporu = suzgec.dosya(
-            a.dosya, isi_haritasi_yolu=a.isi_yol, pano_yolu=a.pano_yol, max_kare=a.max_kare
+
+        suzgec = DeepfakeSuzgeci(kanallar=kanallar, profil=a.profil, paralel=a.paralel)
+        suzgec_raporu = suzgec.calistir(
+            ctx, isi_haritasi_yolu=a.isi_yol, pano_yolu=a.pano_yol
         )
         suzgec_yazdir(suzgec_raporu, renk)
-        rapor = suzgec_raporu.pad
         sozlesme = suzgec_raporu.to_contract()
+        karar = suzgec_raporu.karar
+        rapor_nesnesi = suzgec_raporu
     else:
-        motor = PadEngine(kanallar=kanallar, profil=a.profil)
-        rapor = motor.analiz_et_dosya(
-            a.dosya, isi_haritasi_yolu=a.isi_yol, pano_yolu=a.pano_yol, max_kare=a.max_kare
+        motor = PadEngine(kanallar=kanallar, profil=a.profil, paralel=a.paralel)
+        rapor = motor.calistir(
+            ctx, isi_haritasi_yolu=a.isi_yol, pano_yolu=a.pano_yol
         )
         analiz_yazdir(rapor, renk)
         sozlesme = rapor.to_contract()
+        karar = rapor.decision
+        rapor_nesnesi = rapor
 
     if a.json_yol:
         with open(a.json_yol, "w", encoding="utf-8") as f:
             json.dump(sozlesme, f, ensure_ascii=False, indent=2)
         print(renk.gri(f"  JSON yazıldı: {a.json_yol}"))
+    if a.html_yol:
+        from pad.report_html import html_rapor_yaz
+
+        html_rapor_yaz(
+            rapor_nesnesi,
+            a.html_yol,
+            bgr=ctx.primary.bgr,
+            sha256=str(ctx.meta.get("sha256", "")),
+            profil_adi=os.path.basename(a.profil) if a.profil else "varsayilan",
+        )
+        print(renk.gri(f"  HTML rapor yazıldı: {a.html_yol}"))
     if a.isi_yol:
         print(renk.gri(f"  ısı haritası: {a.isi_yol}"))
     if a.pano_yol:
         print(renk.gri(f"  pano: {a.pano_yol}"))
 
-    return CIKIS_KODU.get(rapor.decision, 0)
+    return CIKIS_KODU.get(karar, 0)
 
 
 if __name__ == "__main__":

@@ -1,18 +1,21 @@
 """
 PAD Engine REST servisi (FastAPI).
 
-Hem sunum saldırısı (PAD) motorunu hem 5 katmanlı modelsiz deepfake süzgecini
-sertleştirilmiş doğrulama katmanıyla sunar:
+Hem sunum saldırısı (PAD) motorunu, hem 5 katmanlı modelsiz deepfake süzgecini,
+hem de tek geçişli birleşik analizörü (`tam`) sertleştirilmiş doğrulama ve
+olay-döngüsünü kilitlemeyen threadpool eşzamanlılığıyla sunar:
   - dosya boyutu limiti (HTTP 413)
   - izinli uzantı, MIME ve magic-byte doğrulaması (HTTP 415)
   - ortam değişkeniyle yapılandırılabilir CORS
   - Windows ve Linux'ta garantili geçici dosya temizliği
-  - isteğe bağlı sürümlü kalibrasyon profili (thresholds.json)
-  - isteğe bağlı /demo statik sunumu
+  - istek bazlı izole ısı haritası (çapraz istek sızıntısı yok)
+  - `run_in_threadpool` + `asyncio.Semaphore` eşzamanlılık sınırı
+  - isteğe bağlı sürümlü kalibrasyon profili (thresholds.json) ve /demo sunumu
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import os
@@ -27,6 +30,7 @@ from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
 from pad.base import kayitli_kanallar
 from pad.channels import DEEPFAKE_SIRA, VARSAYILAN_SIRA
@@ -41,10 +45,12 @@ from pad.io_utils import (
     png_base64,
 )
 from pad.types import MODEL_VERSION, TOOL_NAME
+from pad.unified import UnifiedAnalyzer
 
 DEFAULT_MAX_IMAGE_BYTES = 15 * 1024 * 1024
 DEFAULT_MAX_VIDEO_BYTES = 50 * 1024 * 1024
 DEFAULT_MAX_BASE64_BYTES = 15 * 1024 * 1024
+DEFAULT_MAX_CONCURRENT = 4
 DEFAULT_CORS_ORIGINS = [
     "http://127.0.0.1:8770",
     "http://localhost:8770",
@@ -106,6 +112,7 @@ class ServiceConfig:
     max_image_bytes: int = DEFAULT_MAX_IMAGE_BYTES
     max_video_bytes: int = DEFAULT_MAX_VIDEO_BYTES
     max_base64_bytes: int = DEFAULT_MAX_BASE64_BYTES
+    max_concurrent: int = DEFAULT_MAX_CONCURRENT
     cors_origins: list[str] = field(default_factory=lambda: list(DEFAULT_CORS_ORIGINS))
     calibration_profile: str | None = None
     serve_demo: bool = False
@@ -118,6 +125,7 @@ class ServiceConfig:
             max_image_bytes=_env_int("PAD_MAX_IMAGE_BYTES", DEFAULT_MAX_IMAGE_BYTES),
             max_video_bytes=_env_int("PAD_MAX_VIDEO_BYTES", DEFAULT_MAX_VIDEO_BYTES),
             max_base64_bytes=_env_int("PAD_MAX_BASE64_BYTES", DEFAULT_MAX_BASE64_BYTES),
+            max_concurrent=_env_int("PAD_MAX_CONCURRENT", DEFAULT_MAX_CONCURRENT),
             cors_origins=_env_cors(),
             calibration_profile=profil,
             serve_demo=_env_bool("PAD_SERVE_DEMO", False),
@@ -131,7 +139,7 @@ class Base64Girdi(BaseModel):
 
 
 class ModBase64Girdi(Base64Girdi):
-    mod: Literal["pad", "deepfake"] = "deepfake"
+    mod: Literal["pad", "deepfake", "tam"] = "deepfake"
 
 
 def _imza_dogrula(veri: bytes, video_mu: bool) -> bool:
@@ -207,7 +215,6 @@ def _base64_coz(metin: str, limit: int) -> bytes:
     if temiz.startswith("data:") and "," in temiz:
         temiz = temiz.split(",", 1)[1].strip()
     sikisik = "".join(temiz.split())
-    # Çözmeden önce kaba üst sınır denetimi
     en_fazla_kodlu = ((limit + 2) // 3) * 4 + 4
     if len(sikisik) > en_fazla_kodlu:
         raise HTTPException(
@@ -257,7 +264,7 @@ def create_app(config: ServiceConfig | None = None) -> FastAPI:
     fast_app = FastAPI(
         title="PAD Engine",
         version=MODEL_VERSION,
-        description="Modelsiz Sunum Saldırısı (PAD) ve 5 Katmanlı Deepfake Süzgeci",
+        description="Modelsiz Sunum Saldırısı (PAD), 5 Katmanlı Deepfake Süzgeci ve Tek Geçişli Birleşik Analiz",
     )
     fast_app.add_middleware(
         CORSMiddleware,
@@ -268,40 +275,69 @@ def create_app(config: ServiceConfig | None = None) -> FastAPI:
     fast_app.state.config = cfg
     fast_app.state.motor = None
     fast_app.state.suzgec = None
+    fast_app.state.birlesik = None
+    fast_app.state.semaphores = {}
+
+    def _semaphore_al() -> asyncio.Semaphore:
+        loop = asyncio.get_running_loop()
+        sem = fast_app.state.semaphores.get(loop)
+        if sem is None:
+            sem = asyncio.Semaphore(max(1, cfg.max_concurrent))
+            fast_app.state.semaphores[loop] = sem
+        return sem
 
     def get_motor() -> PadEngine:
         if fast_app.state.motor is None:
-            fast_app.state.motor = PadEngine(profil=cfg.calibration_profile)
+            fast_app.state.motor = PadEngine(profil=cfg.calibration_profile, paralel=False)
         return fast_app.state.motor
 
     def get_suzgec() -> DeepfakeSuzgeci:
         if fast_app.state.suzgec is None:
-            fast_app.state.suzgec = DeepfakeSuzgeci(profil=cfg.calibration_profile)
+            fast_app.state.suzgec = DeepfakeSuzgeci(profil=cfg.calibration_profile, paralel=False)
         return fast_app.state.suzgec
 
+    def get_birlesik() -> UnifiedAnalyzer:
+        if fast_app.state.birlesik is None:
+            fast_app.state.birlesik = UnifiedAnalyzer(profil=cfg.calibration_profile, paralel=True)
+        return fast_app.state.birlesik
+
     def _pad_calistir(ctx, isi_iste: bool) -> dict:
-        m = get_motor()
-        rapor = m.calistir(ctx)
+        rapor = get_motor().calistir(ctx)
         cikti = rapor.to_contract()
-        if isi_iste:
-            heat = m.son_isi_haritasi()
-            if heat is not None:
-                cikti["isi_haritasi_png_base64"] = png_base64(
-                    kapla(ctx.primary.bgr, heat, alpha=0.55)
-                )
+        if isi_iste and rapor.heatmap_array is not None:
+            cikti["isi_haritasi_png_base64"] = png_base64(
+                kapla(ctx.primary.bgr, rapor.heatmap_array, alpha=0.55)
+            )
         return cikti
 
     def _suzgec_calistir(ctx, isi_iste: bool) -> dict:
-        s = get_suzgec()
-        rapor = s.calistir(ctx)
+        rapor = get_suzgec().calistir(ctx)
         cikti = rapor.to_contract()
-        if isi_iste:
-            heat = s.son_isi_haritasi()
-            if heat is not None:
-                cikti["isi_haritasi_png_base64"] = png_base64(
-                    kapla(ctx.primary.bgr, heat, alpha=0.55)
-                )
+        if isi_iste and rapor.pad.heatmap_array is not None:
+            cikti["isi_haritasi_png_base64"] = png_base64(
+                kapla(ctx.primary.bgr, rapor.pad.heatmap_array, alpha=0.55)
+            )
         return cikti
+
+    def _birlesik_calistir(ctx, isi_iste: bool) -> dict:
+        rapor = get_birlesik().calistir(ctx)
+        cikti = rapor.to_contract()
+        if isi_iste and rapor.heatmap_array is not None:
+            cikti["isi_haritasi_png_base64"] = png_base64(
+                kapla(ctx.primary.bgr, rapor.heatmap_array, alpha=0.55)
+            )
+        return cikti
+
+    def _calistirici_sec(mod: str):
+        if mod == "deepfake":
+            return _suzgec_calistir
+        if mod == "tam":
+            return _birlesik_calistir
+        return _pad_calistir
+
+    async def _calistir_guvenli(fn, ctx, isi_iste: bool) -> dict:
+        async with _semaphore_al():
+            return await run_in_threadpool(fn, ctx, isi_iste)
 
     async def _multipart_isle(dosya: UploadFile, mod: str, isi_haritasi: bool) -> dict:
         ad = dosya.filename or "yukleme.png"
@@ -313,19 +349,27 @@ def create_app(config: ServiceConfig | None = None) -> FastAPI:
                 status_code=415,
                 detail="dosya içeriği beyan edilen görüntü/video türüyle uyuşmuyor",
             )
-        calistirici = _suzgec_calistir if mod == "deepfake" else _pad_calistir
+        calistirici = _calistirici_sec(mod)
         if video_mu:
             with _gecici_dosya(veri, uzanti) as gecici:
                 try:
-                    ctx = baglam_olustur(gecici)
+                    ctx = await run_in_threadpool(baglam_olustur, gecici)
                 except (ValueError, FileNotFoundError) as exc:
                     raise HTTPException(status_code=400, detail=str(exc)) from exc
-                return calistirici(ctx, isi_haritasi)
+                return await _calistir_guvenli(calistirici, ctx, isi_haritasi)
         try:
-            ctx = baglam_bytes(veri, ad)
+            ctx = await run_in_threadpool(baglam_bytes, veri, ad)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return calistirici(ctx, isi_haritasi)
+        return await _calistir_guvenli(calistirici, ctx, isi_haritasi)
+
+    async def _base64_isle(girdi: Base64Girdi, mod: str) -> dict:
+        ham = _base64_coz(girdi.base64, cfg.max_base64_bytes)
+        try:
+            ctx = await run_in_threadpool(baglam_bytes, ham, girdi.dosya_adi)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return await _calistir_guvenli(_calistirici_sec(mod), ctx, girdi.isi_haritasi)
 
     @fast_app.get("/saglik")
     def saglik():
@@ -334,7 +378,7 @@ def create_app(config: ServiceConfig | None = None) -> FastAPI:
             "arac": TOOL_NAME,
             "model_surumu": MODEL_VERSION,
             "model_kullanildi": False,
-            "modlar": ["pad", "deepfake"],
+            "modlar": ["pad", "deepfake", "tam"],
             "kanallar": kayitli_kanallar(),
             "pad_kanallari": list(VARSAYILAN_SIRA),
             "deepfake_kanallari": list(DEEPFAKE_SIRA),
@@ -346,6 +390,7 @@ def create_app(config: ServiceConfig | None = None) -> FastAPI:
                 "max_image_bytes": cfg.max_image_bytes,
                 "max_video_bytes": cfg.max_video_bytes,
                 "max_base64_bytes": cfg.max_base64_bytes,
+                "max_concurrent": cfg.max_concurrent,
             },
             "kalibrasyon_profili": cfg.calibration_profile,
         }
@@ -389,14 +434,9 @@ def create_app(config: ServiceConfig | None = None) -> FastAPI:
         return await _multipart_isle(dosya, mod="pad", isi_haritasi=isi_haritasi)
 
     @fast_app.post("/analiz_base64")
-    def analiz_base64(girdi: Base64Girdi):
+    async def analiz_base64(girdi: Base64Girdi):
         """JSON gövdesinde base64 kodlu görüntü ile PAD analizi."""
-        ham = _base64_coz(girdi.base64, cfg.max_base64_bytes)
-        try:
-            ctx = baglam_bytes(ham, girdi.dosya_adi)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return _pad_calistir(ctx, girdi.isi_haritasi)
+        return await _base64_isle(girdi, mod="pad")
 
     @fast_app.post("/deepfake")
     async def deepfake(dosya: UploadFile = File(...), isi_haritasi: bool = False):
@@ -404,35 +444,33 @@ def create_app(config: ServiceConfig | None = None) -> FastAPI:
         return await _multipart_isle(dosya, mod="deepfake", isi_haritasi=isi_haritasi)
 
     @fast_app.post("/deepfake_base64")
-    def deepfake_base64(girdi: Base64Girdi):
+    async def deepfake_base64(girdi: Base64Girdi):
         """JSON gövdesinde base64 kodlu görüntü ile 5 katmanlı deepfake süzgeci."""
-        ham = _base64_coz(girdi.base64, cfg.max_base64_bytes)
-        try:
-            ctx = baglam_bytes(ham, girdi.dosya_adi)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return _suzgec_calistir(ctx, girdi.isi_haritasi)
+        return await _base64_isle(girdi, mod="deepfake")
+
+    @fast_app.post("/tam_analiz")
+    async def tam_analiz(dosya: UploadFile = File(...), isi_haritasi: bool = False):
+        """Tek geçişte PAD + 5 katmanlı Deepfake (15 benzersiz kanal)."""
+        return await _multipart_isle(dosya, mod="tam", isi_haritasi=isi_haritasi)
+
+    @fast_app.post("/tam_analiz_base64")
+    async def tam_analiz_base64(girdi: Base64Girdi):
+        """Base64 görüntü için tek geçişte PAD + 5 katmanlı Deepfake (15 benzersiz kanal)."""
+        return await _base64_isle(girdi, mod="tam")
 
     @fast_app.post("/incele")
     async def incele(
         dosya: UploadFile = File(...),
-        mod: Literal["pad", "deepfake"] = Query("deepfake"),
+        mod: Literal["pad", "deepfake", "tam"] = Query("deepfake"),
         isi_haritasi: bool = False,
     ):
-        """Birleşik analiz ucu: `mod=pad` veya `mod=deepfake`."""
+        """Birleşik analiz ucu: `mod=pad`, `mod=deepfake` veya `mod=tam`."""
         return await _multipart_isle(dosya, mod=mod, isi_haritasi=isi_haritasi)
 
     @fast_app.post("/incele_base64")
-    def incele_base64(girdi: ModBase64Girdi):
-        """Birleşik base64 analiz ucu: `mod=pad` veya `mod=deepfake`."""
-        ham = _base64_coz(girdi.base64, cfg.max_base64_bytes)
-        try:
-            ctx = baglam_bytes(ham, girdi.dosya_adi)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        if girdi.mod == "deepfake":
-            return _suzgec_calistir(ctx, girdi.isi_haritasi)
-        return _pad_calistir(ctx, girdi.isi_haritasi)
+    async def incele_base64(girdi: ModBase64Girdi):
+        """Birleşik base64 analiz ucu: `mod=pad`, `mod=deepfake` veya `mod=tam`."""
+        return await _base64_isle(girdi, mod=girdi.mod)
 
     if cfg.serve_demo:
         demo_dizin = Path(__file__).resolve().parents[1] / "demo" / "web"

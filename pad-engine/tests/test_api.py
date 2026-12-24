@@ -18,7 +18,7 @@ def test_health_and_contract():
     s = r_saglik.json()
     assert s["durum"] == "ayakta"
     assert s["model_kullanildi"] is False
-    assert s["modlar"] == ["pad", "deepfake"]
+    assert s["modlar"] == ["pad", "deepfake", "tam"]
     assert len(s["kanallar"]) == 15
     assert len(s["deepfake_katmanlari"]) == 5
     assert "limitler" in s

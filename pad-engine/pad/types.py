@@ -14,7 +14,7 @@ from typing import Any
 
 import numpy as np
 
-MODEL_VERSION = "1.3.0"
+MODEL_VERSION = "1.4.0"
 TOOL_NAME = "pad-engine"
 
 # --- karar sınıfları (belge: Gerçek/Canlı, Şüpheli, Yüksek Risk) -----------
@@ -149,6 +149,7 @@ class PadReport:
     evidence: list[str] = field(default_factory=list)
     channels: list[ChannelResult] = field(default_factory=list)
     heatmap_path: str | None = None
+    heatmap_array: np.ndarray | None = field(default=None, repr=False, compare=False)
     kaynak: str = ""
     elapsed_ms: float = 0.0
     errors: list[str] = field(default_factory=list)

@@ -279,6 +279,7 @@ kbd{
     <div class="seg" id="seg-mod" aria-label="Analiz modu">
       <button type="button" data-m="deepfake" aria-pressed="true">Deepfake (5 katman)</button>
       <button type="button" data-m="pad" aria-pressed="false">PAD (Sunum)</button>
+      <button type="button" data-m="tam" aria-pressed="false">Tam (PAD+DF)</button>
     </div>
     <div class="seg" id="seg-kaynak">
       <button type="button" data-k="kamera" aria-pressed="false">kamera</button>
@@ -899,10 +900,11 @@ const MOTOR_JPEG_KALITE = 0.92;
 const MOTOR_MAKS_KENAR  = 768;   // gönderilen karenin uzun kenarı (hız sınırı)
 const MOTOR_ZAMAN_ASIMI = 15000;
 
-let aktifMod = "deepfake";   // "deepfake" | "pad"
+let aktifMod = "deepfake";   // "deepfake" | "pad" | "tam"
 const MOD_ESIK = {
-  deepfake: {suphe: 22, yuksek: 55, uc: "/deepfake_base64", etiket: "Modelsiz deepfake süzgeci (5 katman)"},
-  pad:      {suphe: 35, yuksek: 70, uc: "/analiz_base64",   etiket: "Modelsiz sunum saldırısı tespiti (PAD)"},
+  deepfake: {suphe: 22, yuksek: 55, uc: "/deepfake_base64",  etiket: "Modelsiz deepfake süzgeci (5 katman)"},
+  pad:      {suphe: 35, yuksek: 70, uc: "/analiz_base64",    etiket: "Modelsiz sunum saldırısı tespiti (PAD)"},
+  tam:      {suphe: 22, yuksek: 55, uc: "/tam_analiz_base64", etiket: "Birleşik tek geçiş (PAD + 5 katmanlı Deepfake)"},
 };
 
 const motor = {
@@ -918,9 +920,12 @@ function motorBanner(){
   if(motor.bagli){
     const liste = aktifMod === "deepfake"
       ? (motor.saglik && motor.saglik.deepfake_kanallari)
-      : (motor.saglik && motor.saglik.pad_kanallari);
+      : (aktifMod === "tam"
+          ? (motor.saglik && motor.saglik.kanallar)
+          : (motor.saglik && motor.saglik.pad_kanallari));
     const n = liste ? liste.length : 0;
-    const modAdi = aktifMod === "deepfake" ? "deepfake kanalı" : "PAD kanalı";
+    const modAdi = aktifMod === "deepfake" ? "deepfake kanalı"
+      : (aktifMod === "tam" ? "benzersiz kanal (tek geçiş)" : "PAD kanalı");
     el.className = "motor-serit bagli";
     el.innerHTML = '<span class="nokta"></span><span>motor bağlı · ' +
       MOTOR_ADRES + ' · ' + n + ' ' + modAdi + ' · ' +
@@ -1019,7 +1024,8 @@ async function motoraSor(){
       img.src = "data:image/png;base64," + veri.isi_haritasi_png_base64;
     }
 
-    riskHam = Number(veri.risk_skoru) || 0;
+    const rawRisk = veri.birlesik ? veri.birlesik.risk_skoru : veri.risk_skoru;
+    riskHam = Number(rawRisk) || 0;
     if(ilkOlcum){ riskEma = riskHam; ilkOlcum = false; }
     else riskEma += EMA_ALFA * (riskHam - riskEma);
   }catch(err){
@@ -1526,12 +1532,22 @@ function arayuzGuncelle(){
   if(!motor.bagli || !v){ bosArayuz(); return; }
 
   const r = Math.round(riskEma);
+  const tamMi = !!v.birlesik;
+  const sonucEtiketi = tamMi ? v.birlesik.birincil_bulgu : v.analiz_sonucu;
+  const kararEtiketi = tamMi ? v.birlesik.karar : v.karar;
+  const saldiriEtiketi = tamMi
+    ? ("PAD " + sayi(v.pad.risk_skoru, 0) + " · DF " + sayi(v.deepfake.risk_skoru, 0))
+    : v.saldiri_turu;
+  const guvenDegeri = tamMi
+    ? Math.max(Number(v.pad.guven_skoru) || 0, Number(v.deepfake.guven_skoru) || 0)
+    : (Number(v.guven_skoru) || 0);
+
   elRiskSayi.textContent = r;
   elRozetSkor.textContent = r;
-  elRiskSonuc.textContent = v.analiz_sonucu;
-  elRozetEtiket.textContent = v.analiz_sonucu;
-  elRiskKarar.textContent = v.karar;
-  elRozetKarar.textContent = v.karar;
+  elRiskSonuc.textContent = sonucEtiketi;
+  elRozetEtiket.textContent = sonucEtiketi;
+  elRiskKarar.textContent = kararEtiketi;
+  elRozetKarar.textContent = kararEtiketi;
   elRiskDolgu.style.width = kis(riskEma, 0, 100) + "%";
   const cfgMod = MOD_ESIK[aktifMod];
   elRiskDolgu.style.background = riskEma >= cfgMod.yuksek ? "var(--accent)"
@@ -1539,14 +1555,28 @@ function arayuzGuncelle(){
         ? "color-mix(in srgb, var(--accent) 60%, var(--accent-2))"
         : "var(--accent-2)");
 
-  document.getElementById("ro-saldiri").textContent = v.saldiri_turu;
-  document.getElementById("ro-guven").textContent = sayi(v.guven_skoru, 2);
+  document.getElementById("ro-saldiri").textContent = saldiriEtiketi;
+  document.getElementById("ro-guven").textContent = sayi(guvenDegeri, 2);
   document.getElementById("ro-ham").textContent = sayi(riskHam, 1);
 
-  kanalPaneliGuncelle(v.kanallar || []);
-  katmanlariGuncelle(v.suzgec);
+  if(tamMi){
+    const birlesikKanallar = {};
+    (v.pad.kanallar || []).forEach(c => { birlesikKanallar[c.kanal] = c; });
+    (v.deepfake.kanallar || []).forEach(c => {
+      if(!birlesikKanallar[c.kanal] || c.saldiri_skoru > birlesikKanallar[c.kanal].saldiri_skoru){
+        birlesikKanallar[c.kanal] = c;
+      }
+    });
+    kanalPaneliGuncelle(Object.values(birlesikKanallar));
+    katmanlariGuncelle(v.deepfake.suzgec);
+  }else{
+    kanalPaneliGuncelle(v.kanallar || []);
+    katmanlariGuncelle(v.suzgec);
+  }
 
-  const kanit = v.kanit || [];
+  const kanit = tamMi
+    ? [].concat(v.deepfake.kanit || [], v.pad.kanit || [])
+    : (v.kanit || []);
   elKanitlar.innerHTML = kanit.length
     ? kanit.slice(0, 4).map(k => {
         const ayrac = k.indexOf(":");
@@ -1685,7 +1715,7 @@ function modDegistir(yeniMod){
   document.getElementById("etiket-suphe").textContent = cfgMod.suphe + " · şüpheli";
   document.getElementById("etiket-yuksek").textContent = cfgMod.yuksek + " · yüksek risk";
   const katmanPanel = document.getElementById("panel-katmanlar");
-  if(katmanPanel) katmanPanel.style.display = aktifMod === "deepfake" ? "grid" : "none";
+  if(katmanPanel) katmanPanel.style.display = (aktifMod === "deepfake" || aktifMod === "tam") ? "grid" : "none";
   // Mod değiştiğinde eski modun skorlarını temizle (yanıltıcı karışım olmasın)
   motor.sonuc = null;
   motor.isiResmi = null;

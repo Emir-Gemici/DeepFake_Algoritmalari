@@ -62,6 +62,7 @@ from __future__ import annotations
 
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -185,10 +186,12 @@ def taban_duzeltilmis(
     duzeltilmis: list[ChannelResult] = []
     for r in sonuclar:
         katki = taban_ustu(r.name, r.attack_score, taban_tablosu=tablo, varsayilan_taban=varsayilan_taban)
-        r.metrics["ham_skor"] = float(r.attack_score)
-        r.metrics["temiz_taban"] = float(tablo.get(r.name, varsayilan_taban))
-        r.metrics["taban_ustu_katki"] = katki
-        duzeltilmis.append(replace(r, attack_score=katki))
+        yeni_metrik = dict(r.metrics)
+        yeni_metrik["ham_skor"] = float(r.attack_score)
+        yeni_metrik["temiz_taban"] = float(tablo.get(r.name, varsayilan_taban))
+        yeni_metrik["taban_ustu_katki"] = katki
+        r.metrics = yeni_metrik
+        duzeltilmis.append(replace(r, attack_score=katki, metrics=dict(yeni_metrik)))
     return duzeltilmis
 
 
@@ -513,6 +516,8 @@ class DeepfakeSuzgeci:
         self,
         kanallar: list[str] | None = None,
         profil: CalibrationProfile | str | os.PathLike[str] | None = None,
+        paralel: bool = False,
+        max_workers: int | None = None,
     ) -> None:
         adlar = kanallar or list(_channels.DEEPFAKE_SIRA)
         bilinmeyen = [a for a in adlar if a not in kayitli_kanallar()]
@@ -545,22 +550,31 @@ class DeepfakeSuzgeci:
             self.moire_min_guven = MOIRE_MIN_GUVEN
         self.kanal_adlari = adlar
         self.kanallar: list[BaseChannel] = [kanal_olustur(a) for a in adlar]
+        self.paralel = bool(paralel)
+        self.max_workers = max_workers
 
-    # --- çekirdek ---------------------------------------------------------
-    def calistir(
+    def _kanallari_calistir(self, ctx: AnalysisContext) -> list[ChannelResult]:
+        if self.paralel and len(self.kanallar) > 1:
+            workers = self.max_workers or min(4, len(self.kanallar))
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futures = [pool.submit(k.analyze, ctx) for k in self.kanallar]
+                return [fut.result() for fut in futures]
+        return [k.analyze(ctx) for k in self.kanallar]
+
+    def calistir_sonuclardan(
         self,
         ctx: AnalysisContext,
+        sonuclar: list[ChannelResult],
+        sure_ms: float,
         isi_haritasi_yolu: str | None = None,
         pano_yolu: str | None = None,
     ) -> DeepfakeRaporu:
-        t0 = time.perf_counter()
-        sonuclar = [k.analyze(ctx) for k in self.kanallar]
-        sure_ms = (time.perf_counter() - t0) * 1000.0
-
-        # Karar, kanalların TEMİZ TABANINI AŞAN payından verilir (bkz.
-        # TEMIZ_TABAN). Raporlanan kanal skorları ham kalır.
+        # Çağıranın sahip olduğu ChannelResult nesnelerini değiştirmemek için kopyala.
+        kopya_sonuclar = [
+            replace(r, metrics=dict(r.metrics), evidence=list(r.evidence)) for r in sonuclar
+        ]
         katki_sonuclari = taban_duzeltilmis(
-            sonuclar,
+            kopya_sonuclar,
             taban_tablosu=self.temiz_taban,
             varsayilan_taban=self.varsayilan_taban,
         )
@@ -601,7 +615,7 @@ class DeepfakeSuzgeci:
             esik_yuksek=self.esik_yuksek,
         )
         _ana, kanitlar = fusion.aciklama_uret(
-            sonuclar,
+            kopya_sonuclar,
             risk,
             saldiri,
             paylar,
@@ -617,18 +631,17 @@ class DeepfakeSuzgeci:
             confidence=guven,
             explanation=aciklama,
             evidence=kanitlar,
-            channels=list(sonuclar),
+            channels=list(kopya_sonuclar),
             kaynak=ctx.kaynak,
             elapsed_ms=sure_ms,
-            errors=[f"{r.name}: {r.error}" for r in sonuclar if r.error],
+            errors=[f"{r.name}: {r.error}" for r in kopya_sonuclar if r.error],
         )
 
         birincil = ctx.primary.bgr
-        # Isı haritası da karara giren katkıyla ağırlıklandırılır: ekranda
-        # kırmızı olan yer, karara gerçekten katkı veren yer olmalıdır.
         heat = self._isi_harmanla(
             katki_sonuclari, birincil.shape[:2], agirliklar=self.agirliklar
         )
+        rapor.heatmap_array = heat
         if isi_haritasi_yolu:
             cv2.imwrite(isi_haritasi_yolu, heatmap.kapla(birincil, heat, alpha=0.55))
             rapor.heatmap_path = isi_haritasi_yolu
@@ -638,6 +651,24 @@ class DeepfakeSuzgeci:
                 rapor.heatmap_path = pano_yolu
         self._son_heat = heat
         return DeepfakeRaporu(pad=rapor, katmanlar=katmanlar)
+
+    # --- çekirdek ---------------------------------------------------------
+    def calistir(
+        self,
+        ctx: AnalysisContext,
+        isi_haritasi_yolu: str | None = None,
+        pano_yolu: str | None = None,
+    ) -> DeepfakeRaporu:
+        t0 = time.perf_counter()
+        sonuclar = self._kanallari_calistir(ctx)
+        sure_ms = (time.perf_counter() - t0) * 1000.0
+        return self.calistir_sonuclardan(
+            ctx,
+            sonuclar,
+            sure_ms,
+            isi_haritasi_yolu=isi_haritasi_yolu,
+            pano_yolu=pano_yolu,
+        )
 
     # --- kolaylık ---------------------------------------------------------
     def dosya(

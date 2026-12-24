@@ -1,10 +1,11 @@
-"""Görüntü/video yükleme, yüz tespiti ve yardımcı işlevler."""
+"""Görüntü/video yükleme, thread-safe yüz tespiti, SHA-256 parmak izi ve yardımcılar."""
 
 from __future__ import annotations
 
 import base64
+import hashlib
 import os
-from functools import lru_cache
+import threading
 
 import cv2
 import numpy as np
@@ -14,9 +15,16 @@ from .types import AnalysisContext, Frame
 VIDEO_UZANTILARI = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"}
 GORUNTU_UZANTILARI = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
 
+# OpenCV CascadeClassifier paylaşıldığında çoklu iş parçacığında güvenli değildir.
+# Thread-local örnekler kilit çekişmesi olmadan gerçek paralellik sağlar.
+_LOCAL = threading.local()
 
-@lru_cache(maxsize=1)
+
 def _yuz_dedektoru() -> cv2.CascadeClassifier | None:
+    if getattr(_LOCAL, "cascade_checked", False):
+        return getattr(_LOCAL, "cascade", None)
+    _LOCAL.cascade_checked = True
+    _LOCAL.cascade = None
     cascade_cls = getattr(cv2, "CascadeClassifier", None)
     data_mod = getattr(cv2, "data", None)
     haarcascades = getattr(data_mod, "haarcascades", None) if data_mod is not None else None
@@ -28,7 +36,49 @@ def _yuz_dedektoru() -> cv2.CascadeClassifier | None:
     dedektor = cascade_cls(yol)
     if dedektor.empty():
         return None
+    _LOCAL.cascade = dedektor
     return dedektor
+
+
+def bayt_sha256(veri: bytes) -> str:
+    """Bellekteki baytların SHA-256 özetini (hex) döndürür."""
+    return hashlib.sha256(veri).hexdigest()
+
+
+def dosya_sha256(yol: str, parca_boyutu: int = 1024 * 1024) -> str:
+    """Dosyanın SHA-256 özetini (hex) akışlı olarak hesaplar."""
+    h = hashlib.sha256()
+    with open(yol, "rb") as f:
+        while True:
+            parca = f.read(parca_boyutu)
+            if not parca:
+                break
+            h.update(parca)
+    return h.hexdigest()
+
+
+def _kutu_iou(
+    a: tuple[int, int, int, int], b: tuple[int, int, int, int]
+) -> float:
+    ax, ay, aw, ah = a
+    bx, by, bw, bh = b
+    ix0 = max(ax, bx)
+    iy0 = max(ay, by)
+    ix1 = min(ax + aw, bx + bw)
+    iy1 = min(ay + ah, by + bh)
+    inter = max(0, ix1 - ix0) * max(0, iy1 - iy0)
+    if inter <= 0:
+        return 0.0
+    union = aw * ah + bw * bh - inter
+    return float(inter / max(union, 1))
+
+
+def _kutu_yumusat(
+    onceki: tuple[int, int, int, int], yeni: tuple[int, int, int, int], alfa: float = 0.5
+) -> tuple[int, int, int, int]:
+    if _kutu_iou(onceki, yeni) < 0.15:
+        return yeni
+    return tuple(int(round((1.0 - alfa) * o + alfa * y)) for o, y in zip(onceki, yeni))  # type: ignore[return-value]
 
 
 def yuz_bul(bgr: np.ndarray) -> tuple[int, int, int, int] | None:
@@ -65,7 +115,12 @@ def goruntu_yukle(yol: str) -> Frame:
     return Frame(bgr=bgr, index=0, ts=0.0, face_bbox=yuz_bul(bgr))
 
 
-def video_yukle(yol: str, max_kare: int = 60, atlama: int = 1) -> tuple[list[Frame], float]:
+def video_yukle(
+    yol: str,
+    max_kare: int = 60,
+    atlama: int = 1,
+    yuz_yenile_adim: int = 15,
+) -> tuple[list[Frame], float]:
     cap = cv2.VideoCapture(yol)
     if not cap.isOpened():
         raise FileNotFoundError(f"video açılamadı: {yol}")
@@ -84,22 +139,47 @@ def video_yukle(yol: str, max_kare: int = 60, atlama: int = 1) -> tuple[list[Fra
         cap.release()
     if not kareler:
         raise ValueError(f"videodan kare okunamadı: {yol}")
-    # Yüz tespiti pahalı: ilk karede ara, sonrakilerde aynı kutuyu kullan.
+
+    # Yüz tespiti pahalı: ilk karede ara, belirli aralıklarla IoU+EMA ile yenile.
     bbox = yuz_bul(kareler[0].bgr)
     if bbox is None and len(kareler) > 2:
         bbox = yuz_bul(kareler[len(kareler) // 2].bgr)
-    for f in kareler:
-        f.face_bbox = bbox
+
+    aktif = bbox
+    for idx, f in enumerate(kareler):
+        if yuz_yenile_adim > 0 and idx > 0 and idx % yuz_yenile_adim == 0:
+            bulunan = yuz_bul(f.bgr)
+            if bulunan is not None:
+                aktif = bulunan if aktif is None else _kutu_yumusat(aktif, bulunan)
+        f.face_bbox = aktif
     return kareler, fps / max(1, atlama)
 
 
-def baglam_olustur(yol: str, max_kare: int = 60, atlama: int = 1) -> AnalysisContext:
+def baglam_olustur(
+    yol: str,
+    max_kare: int = 60,
+    atlama: int = 1,
+    yuz_yenile_adim: int = 15,
+) -> AnalysisContext:
     uzanti = os.path.splitext(yol)[1].lower()
     if uzanti in VIDEO_UZANTILARI:
-        kareler, fps = video_yukle(yol, max_kare=max_kare, atlama=atlama)
-        return AnalysisContext(frames=kareler, fps=fps, kaynak=yol, meta={"tur": "video"})
+        kareler, fps = video_yukle(
+            yol, max_kare=max_kare, atlama=atlama, yuz_yenile_adim=yuz_yenile_adim
+        )
+        return AnalysisContext(
+            frames=kareler,
+            fps=fps,
+            kaynak=yol,
+            meta={"tur": "video", "sha256": dosya_sha256(yol)},
+        )
     if uzanti in GORUNTU_UZANTILARI:
-        return AnalysisContext(frames=[goruntu_yukle(yol)], fps=0.0, kaynak=yol, meta={"tur": "goruntu"})
+        kare = goruntu_yukle(yol)
+        return AnalysisContext(
+            frames=[kare],
+            fps=0.0,
+            kaynak=yol,
+            meta={"tur": "goruntu", "sha256": dosya_sha256(yol)},
+        )
     raise ValueError(f"desteklenmeyen dosya türü: {uzanti}")
 
 
@@ -112,7 +192,12 @@ def baglam_bytes(veri: bytes, dosya_adi: str = "yukleme") -> AnalysisContext:
     if bgr is None:
         raise ValueError("görüntü çözülemedi")
     kare = Frame(bgr=bgr, index=0, ts=0.0, face_bbox=yuz_bul(bgr))
-    return AnalysisContext(frames=[kare], fps=0.0, kaynak=dosya_adi, meta={"tur": "goruntu"})
+    return AnalysisContext(
+        frames=[kare],
+        fps=0.0,
+        kaynak=dosya_adi,
+        meta={"tur": "goruntu", "sha256": bayt_sha256(veri)},
+    )
 
 
 # --- yardımcılar -----------------------------------------------------------

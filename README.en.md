@@ -1,4 +1,4 @@
-# DeepFake Algorithms — Model-Free Mathematical Detection (`v1.3.0`)
+# DeepFake Algorithms — Model-Free Mathematical Detection (`v1.4.0`)
 
 [Türkçe README](README.md) · [Changelog](CHANGELOG.md) · [PAD Engine Guide](pad-engine/README.md)
 
@@ -55,7 +55,9 @@ pip install -e ".[all]"
 ```bash
 pad-engine kanallar
 pad-engine deepfake suspect.jpg --profil profiles/thresholds.synthetic.default.json --pano report.png --json out.json
-pad-engine analiz photo.jpg --json pad_out.json
+pad-engine analiz photo.jpg --json pad_out.json --html pad_report.html
+pad-engine tam suspect.jpg --paralel --html unified_report.html --json full.json
+pad-engine tara ./samples --mod tam --paralel 4 --jsonl report.jsonl --csv summary.csv
 pad-engine sunucu --demo    # API + web demo: http://127.0.0.1:8010/demo/
 ```
 Automation exit codes: `KABUL → 0`, `INSAN_INCELEMESI → 2`, `RED → 3`.
@@ -114,6 +116,7 @@ pipeline = HybridPipeline(
 | `1.1.0` | `v1` / `v1.1.0` | Real-dataset benchmark adapter (`FaceForensics++`, `Celeb-DF`, `GenImage`, `CASIA-FASD`, CSV), versioned `thresholds.json` profiles, confidence distributions. |
 | `1.2.0` | `v1` / `v1.2.0` | Hardened REST API (size/MIME/magic-byte validation, configurable CORS, guaranteed temp cleanup), dual-mode demo with server heatmap overlay, `Dockerfile`. |
 | `1.3.0` | `v1` / `v1.3.0` | Bilingual TR/EN documentation, `CHANGELOG.md`, and optional `ExternalVerifier` / `HybridPipeline` contract. |
+| `1.4.0` | `v1` / `v1.4.0` | Single-pass `UnifiedAnalyzer` (`tam`, 15 unique channels), bit-identical parallel execution, thread-safe face tracking + SHA-256 provenance, offline interactive HTML forensic report (`--html`), batch directory scanner (`tara`), non-blocking FastAPI concurrency with isolated heatmaps, and 3-mode web demo. |
 
 ---
 

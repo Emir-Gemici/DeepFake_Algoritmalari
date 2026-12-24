@@ -2,6 +2,14 @@
 
 Tüm sürümler `orijinal-v0.3` anı dalı korunarak `v1` geliştirme hattında üretilmiştir.
 
+## `v1.4.0` — Tek Geçişli Motor, Paralellik, HTML Rapor ve Toplu Tarama
+- **Tek geçişli birleşik analiz (`pad.unified.UnifiedAnalyzer`):** `PAD` (11) ve `Deepfake` (8) iş yükleri 4 ortak kanalı tekrar hesaplamadan 15 benzersiz kanalla tek seferde çalıştırılır; çapraz hakem kararı (`birlesik_risk`, `birlesik_karar`, `birincil_bulgu`) üretilir.
+- **Bit-for-bit deterministik paralellik:** `PadEngine(paralel=True)` ve `DeepfakeSuzgeci(paralel=True)` kanalları `ThreadPoolExecutor` ile çalıştırıp kanonik sırada birleştirir; sonuçlar sıralı koşumla birebir aynıdır.
+- **Thread-safety, SHA-256 ve video yüz takibi:** `io_utils._yuz_dedektoru()` thread-local hale getirildi; her girdiye `ctx.meta["sha256"]` parmak izi eklendi; `video_yukle()` periyodik IoU+EMA yüz yenilemesi kazandı.
+- **Çevrimdışı etkileşimli HTML rapor (`pad.report_html` / `--html`):** Sıfır CDN bağımlılıklı, XSS korumalı (`html.escape()`), Orijinal ↔ Isı Haritası sürgülü adli rapor.
+- **Toplu klasör tarayıcı (`pad.batch` / `pad-engine tara`):** Hata izolasyonlu JSONL + CSV çıktı, opsiyonel dosya paralelliği.
+- **Bloklamayan FastAPI & ısı haritası izolasyonu:** `run_in_threadpool` + `asyncio.Semaphore` (`PAD_MAX_CONCURRENT`), çapraz istek ısı haritası sızıntısını kapatan `PadReport.heatmap_array`, `/tam_analiz` + `/tam_analiz_base64` uçları ve tarayıcı demosunda **Tam (PAD+DF)** 3. modu.
+
 ## `v1.3.0` — Açık Kaynak Vitrin ve Opsiyonel Hibrit Arayüz
 - `pad.verifier` eklendi: sıfır ML bağımlılıklı `ExternalVerifier` protokolü, `VerifierResult`, `EscalationPolicy`, `HybridReport` ve `HybridPipeline`.
 - `pad/__init__.py` dışa aktarımları güncellendi (`PadEngine`, `DeepfakeSuzgeci`, `CalibrationProfile`, `HybridPipeline` vb.).
