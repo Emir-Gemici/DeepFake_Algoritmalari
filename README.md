@@ -1,197 +1,138 @@
-# DeepFake Algoritmaları — modelsiz matematiksel tespit
+# DeepFake Algoritmaları — Modelsiz Matematiksel Tespit (`v1.3.0`)
 
-Deepfake fotoğraf ve videoların **eğitilmiş hiçbir model kullanmadan**, art arda
-gelen matematiksel süzgeçlerden geçirilerek incelenmesi. Her karar bir ölçüme ve
-o ölçümün eşiğine kadar geri izlenebilir; hiçbir aşamada CNN, ViT, SVM ya da
-öğrenilmiş bir füzyon katmanı yoktur.
+[English README](README.en.md) · [Sürüm Geçmişi / Changelog](CHANGELOG.md) · [PAD Engine Rehberi](pad-engine/README.md)
 
-Amaç, model hazırlanana kadar çalışan **ve** model hazırlandıktan sonra onun
-kararını denetleyebilen, açıklanabilir bir temel sağlamaktır.
+Deepfake fotoğraf ve videoları ile sunum saldırılarını (ekran replay, baskı, maske) **eğitilmiş hiçbir model kullanmadan** art arda gelen matematiksel süzgeçlerle inceleyen, tekrarlanabilir ve açıklanabilir açık kaynak mühendislik kütüphanesi.
+
+Her karar bir fiziksel/istatistiksel ölçüme ve sürümlü eşik profiline kadar geri izlenebilir; çekirdekte CNN, ViT, SVM veya öğrenilmiş füzyon yoktur.
 
 ---
 
-## Depo yapısı
+## Mimari
 
-| Klasör | Ne var |
+```mermaid
+flowchart LR
+    A["Görüntü / Video"] --> B["io_utils<br/>(yüz & kare çıkarımı)"]
+    B --> C{"Modelsiz Çekirdek<br/>15 Analiz Kanalı"}
+    C --> D["PAD Motoru<br/>(11 kanal)"]
+    C --> E["Deepfake Süzgeci<br/>(5 katman, 8 kanal)"]
+    D --> F["Sürümlü Kalibrasyon<br/>(thresholds.json)"]
+    E --> F
+    F --> G["PadReport.to_contract()<br/>risk · karar · kanıt · ısı haritası"]
+    G --> H{"Opsiyonel EscalationPolicy"}
+    H -- "şüpheli / inceleme" --> I["ExternalVerifier<br/>(dış eklenti protokolü)"]
+    H -- "temiz / red" --> J["CLI · FastAPI REST · Demo"]
+    I --> J
+```
+
+### Beş Katmanlı Deepfake Süzgeci
+1. **FFT (`genai_spektrum`, `moire`)** — 2× büyütme kafesi (`{0, ±1/4, ±1/2}` vs `{±1/8, ±3/8}` farkı), ekran piksel ızgarası.
+2. **DCT (`dct_jpeg`)** — 8×8 kuantalama kafesi, çift JPEG, bölgesel sıkıştırma tutarsızlığı.
+3. **Kalıntı (`residual`, `sensor_izi`)** — `R = I − G_σ*I` momentleri, gradyan yön entropisi, yüz ↔ arka plan CFA/demosaic farkı (yokluk skorlanmaz).
+4. **Wavelet (`wavelet`)** — Haar LL/LH/HL/HH alt bantları, ölçekler arası bozunum ve yön asimetrisi.
+5. **Bütünlük (`harman_siniri`, `zamansal_genai`)** — Yüz ovalinde kalıntı spektral karakter basamağı; videoda kare kare üretim kararsızlığı.
+
+---
+
+## Depo Yapısı
+
+| Klasör | İçerik |
 |---|---|
-| `pad-engine/` | Bağımsız, çalışır durumdaki matematiksel süzgeç motoru: 15 analiz kanalı, iki iş yükü (sunum saldırısı + deepfake), CLI, REST servisi, tarayıcı demosu, kalibrasyon ve değerlendirme araçları. |
-| `pad_mini_katkisi/` | Takımın `pad_mini` deposuna ayrıca eklenen CFA/sensör kaynak-tutarlılığı modülü ve testleri. Farklı bir mimariye (PreControl sözleşmesi) göre yazıldığı için ayrı tutuldu. |
+| `pad-engine/` | Paketlenmiş Python kütüphanesi (`pyproject.toml`), 15 kanal, `PadEngine`, `DeepfakeSuzgeci`, `CalibrationProfile`, `HybridPipeline`, CLI, sertleştirilmiş FastAPI servisi, tarayıcı demosu, `Dockerfile`, benchmark/kalibrasyon araçları ve `pytest` paketi. |
+| `pad_mini_katkisi/` | `pad_mini` PreControl sözleşmesine uyumlu bağımsız CFA/sensör kaynak-tutarlılığı modülü ve 7 testi (bozulmadan korunur). |
+| `.github/workflows/ci.yml` | Windows ve Linux üzerinde otomatik `ruff` + `pytest` + CLI/FastAPI duman testi. |
 
 ---
 
-## Matematiksel süzgeç: beş katman
-
-Bir görüntü ya da video, her biri **bağımsız bir fiziksel/istatistiksel iz**
-arayan beş katmandan geçer. İçerik katmanlardan birine takılırsa kanıt birikir,
-hiçbirine takılmazsa temiz sayılır.
-
-```
-görüntü / video
-      │
- 1. FFT       genai_spektrum · moire
-              2x büyütme kafesi, güç yasası kırılması, ekran piksel ızgarası
- 2. DCT       dct_jpeg
-              8x8 kuantalama kafesi, bölgesel sıkıştırma tutarsızlığı
- 3. KALINTI   residual · sensor_izi
-              R = I − G_σ*I momentleri, gradyan yön entropisi, CFA sensör izi
- 4. WAVELET   wavelet
-              Haar LL/LH/HL/HH, ölçekler arası bozunum, yön asimetrisi
- 5. BÜTÜNLÜK  harman_siniri · zamansal_genai
-              yüz ovalinde dikiş izi, kare kare üretimin zamansal kararsızlığı
-      │
-      ▼
- 0–100 risk · karar · katman dökümü · kanıt cümleleri · ısı haritası
-```
-
-**Neden tek bir ölçüm değil de katmanlar?** Çünkü hiçbir tek ölçüm bütün üretim
-ailelerini görmüyor — bunu ölçtük:
-
-- dyadik kafes yalnızca spektral kopya bırakan büyütmeleri (nearest, transposed
-  conv) yakalar; bilinear büyütme iyi bir alçak geçirendir ve kopya bırakmaz;
-- güç yasası kırılması bant sınırlı üretimi yakalar ama kafesi göremez;
-- harmanlama sınırı yalnızca yüz yamasını görür, tam kare sentezini göremez;
-- CFA yalnızca izi güçlü korunmuş görüntülerde konuşabilir.
-
-Katmanları üst üste koymak, tek tek kör noktaların birbirini kapatmasını sağlar.
-
----
-
-## Deepfake'e özgü kanallar
-
-Bu dört kanal doğrudan **üretim/enjeksiyon** izini ölçer; diğerleri (moire,
-dct_jpeg, residual, wavelet) yeniden yakalama için yazılmış olup süzgeçte
-yeniden kullanılır.
-
-### `genai_spektrum` — üretici ağ büyütme kafesi
-Üretici ağların son katmanları görüntüyü 2 kat büyüterek kurar. Örnekleme
-kuramına göre bu, spektral kopyaları normalize frekans düzleminde tam olarak
-`{0, ±1/4, ±1/2}` kafesine bırakır. Kritik ayrım şudur: JPEG'in 8×8 blok
-ızgarası da `k/8` kafesinde tepe yapar ve `2/8 = 1/4`, `4/8 = 1/2` olduğu için
-yalnızca dyadik noktalara bakan bir ölçüm sıradan bir JPEG'i üretici model
-sanardı. Bu yüzden `k/8` kafesi ikiye ayrılır ve **fark** ölçülür:
-
-```
-dyadik_fazlasi = z(çift kafes {0,±1/4,±1/2}) − z(tek kafes {±1/8,±3/8})
-```
-
-JPEG iki kümeyi birlikte yükseltir, fark ~0 kalır. 2x büyütme yalnızca çift
-kümeyi yükseltir, fark açılır. Ölçüm böylece sıkıştırmadan arındırılmış olur.
-
-### `sensor_izi` — CFA / demosaic sensör izi
-Tek sensörlü her kamera rengi bir Bayer süzgeci arkasından örnekler; eksik yeşil
-değerler demosaic ile komşulardan üretilir. Bu yüzden `e = G − K*G` tahmin
-hatası periyot-2 bir enerji deseni taşır. **İzin yokluğu skorlanmaz** — yeniden
-boyutlandırma, ekran görüntüsü ve ağır JPEG bu izi sıradan fotoğraflardan da
-siler. Skorlanan tek şey yüz ile arka plan arasındaki farktır: aynı kadrajın iki
-bölgesi aynı sensör ve kodlayıcıdan geçtiği için fark ancak yüzün başka bir
-yerden gelmesinden doğabilir.
-
-### `harman_siniri` — yüz değiştirme dikiş izi
-Deepfake'lerin çoğu görüntünün tamamını üretmez; üretilen yüzü yumuşak bir
-maskeyle kadraja harmanlar. İlk akla gelen ölçüm — "yüz ovalinde kalıntı
-*enerjisi* basamak yapıyor mu" — işe yaramıyor ve bunu varsaymak yerine ölçtük:
-gerçek görüntülerde de basamak çıkıyor, çünkü ten ile arka plan zaten farklı
-içerik. Bunun yerine kalıntının **spektral karakteri** kullanılır:
-
-```
-K = log10 E_ince − log10 E_kaba
-```
-
-Bir içerik kenarı iki ölçeği birlikte değiştirir, dolayısıyla `K`'yi
-değiştirmez; farklı bir üretim zincirinden gelen bir yama değiştirir.
-
-### `zamansal_genai` — kare kare üretimin izi (video)
-Video deepfake'leri kare kare üretilir. Gerçek videoda yüz bölgesinin gürültü
-**istatistiği duraylıdır**: gürültünün kendisi değişir, dağılımı değişmez. Tüm
-göstergeler yüz/arka plan **oranı** üzerinden ölçülür, böylece kodek, pozlama ve
-aydınlatma pay ve paydada sadeleşir. En ayırt edici gösterge kalıntı
-basıklığının zaman içindeki kararsızlığı çıktı (ölçüm: gerçek 0.13–0.59, sahte
-4.5–8.2).
-
----
-
-## Kurulum ve kullanım
-
-```bash
-pip install numpy opencv-python scipy scikit-learn matplotlib fastapi uvicorn
-```
+## Hızlı Başlangıç
 
 ```bash
 cd pad-engine
-
-# deepfake matematiksel süzgeci
-py -3 -m pad.cli deepfake supheli.jpg
-py -3 -m pad.cli deepfake video.mp4 --pano rapor.png --json cikti.json
-
-# sunum saldırısı (PAD) analizi — ekran replay, baskı, maske
-py -3 -m pad.cli analiz foto.jpg
-
-# kayıtlı kanallar ve ağırlıkları
-py -3 -m pad.cli kanallar
+python -m venv .venv
+# Windows: .venv\Scripts\activate   |   Linux/macOS: source .venv/bin/activate
+pip install -e ".[all]"
 ```
 
-Çıkış kodu otomasyon için: `KABUL→0`, `INSAN_INCELEMESI→2`, `RED→3`.
-
-### Eşikleri yeniden kalibre etme
-
-Eşikler tahminle değil **ölçümle** konur. Araç, kanalların saf ölçüm
-fonksiyonlarını bilinen pozitif/negatif örneklere uygulayıp her göstergenin
-erişilebilir aralığını basar:
-
+### CLI Kullanımı
 ```bash
-py -3 tools/kalibre_deepfake.py                                   # sentetik
-py -3 tools/kalibre_deepfake.py --dizin GERCEKLER --sahte-dizin SAHTELER
+pad-engine kanallar
+pad-engine deepfake supheli.jpg --profil profiles/thresholds.synthetic.default.json --pano pano.png --json cikti.json
+pad-engine analiz foto.jpg --json pad_cikti.json
+pad-engine sunucu --demo    # API + demo: http://127.0.0.1:8010/demo/
+```
+Otomasyon çıkış kodları: `KABUL → 0`, `INSAN_INCELEMESI → 2`, `RED → 3`.
+
+### Gerçek Veri Seti Kalibrasyonu ve Değerlendirme
+```bash
+# Gerçek veri seti (FaceForensics++, Celeb-DF, GenImage, CASIA-FASD, CSV veya iki dizin)
+pad-calibrate-deepfake --set /yol/FaceForensicsPP --format faceforensics --mod tumu --cikti-profil thresholds.real.json
+pad-evaluate-deepfake --set /yol/FaceForensicsPP --format faceforensics --profil thresholds.real.json --cikti rapor_gercek
+
+# Sentetik hızlı deneme (raporda açıkça SENTETİK olarak etiketlenir)
+python -m tools.make_deepfake_dataset --adet 32 --cikti data/eval_deepfake
+pad-evaluate-deepfake --set data/eval_deepfake --veri-kaynagi sentetik --cikti data/rapor_deepfake
 ```
 
-Gerçek bir deepfake veri kümesi (FaceForensics++, Celeb-DF, DFDC gibi izinli
-setler) elinize geçtiğinde doğru kullanım ikincisidir.
-
-### Değerlendirme
-
+### Docker
 ```bash
-py -3 tools/make_deepfake_dataset.py --adet 32 --cikti data/eval_deepfake
-py -3 tools/evaluate_deepfake.py --set data/eval_deepfake --cikti data/rapor_deepfake
+cd pad-engine
+docker build -t pad-engine:1.3.0 .
+docker run --rm -p 8010:8010 pad-engine:1.3.0
+# Tarayıcı demosu: http://127.0.0.1:8010/demo/
+```
+
+### Opsiyonel Harici Doğrulayıcı (Hibrit Arayüz)
+```python
+from pad import DeepfakeSuzgeci, EscalationPolicy, HybridPipeline, VerifierResult
+
+class OrnekDogrulayici:
+    name = "kurum-ici-dogrulayici"
+    def verify(self, ctx, report):
+        return VerifierResult(
+            verifier_name=self.name,
+            verdict="SUPHELI",
+            score=0.62,
+            confidence=0.80,
+            evidence=["Harici servis incelemesi tamamlandı"],
+        )
+
+hat = HybridPipeline(
+    core=DeepfakeSuzgeci(profil="pad-engine/profiles/thresholds.synthetic.default.json"),
+    verifier=OrnekDogrulayici(),
+    policy=EscalationPolicy(),  # varsayılan: yalnızca INSAN_INCELEMESI vakalarında çağrılır
+)
 ```
 
 ---
 
-## Dürüstlük notu — bu sayılar ne değildir
+## Sürüm Geçmişi
 
-Depodaki bütün metrikler **sentetik** değerlendirme setlerinden gelir. Bu
-örnekler gerçek bir üretici ağın çıktısı değil, üretici ağların bıraktığı
-fiziksel izlerin (2x büyütme kafesi, bant sınırı, CFA yokluğu, harmanlama
-basamağı, kare kare yeniden üretim) modellenmiş vekilleridir.
-
-Buradaki sayılar algoritmaların **ayırt etme yeteneğini** gösterir; sahada elde
-edilecek doğruluğu göstermez. Gerçek veriyle yeniden kalibrasyon şarttır.
-
-Bilinen sınırlar:
-
-- Eşikler deneyseldir ve cihaza göre kalibre edilmelidir.
-- Tamamen sentetik bir karede (yüz ve arka plan eşit derecede izsiz) CFA kanalı
-  tespit değil "ölçülemedi" üretir — bu bilinçli bir tercihtir.
-- `harman_siniri` yalnızca yüz bulunduğunda çalışır; sığ alan derinliği
-  (portre modu) ölçtüğü şeyi taklit edebilir, tespit edildiğinde güven düşürülür.
-- Yüksek çözünürlüklü ekran ya da kaliteli baskı hedeflenen artefaktları
-  bastırabilir.
-- Ölçülen bir göstergenin ayırt etmediği görüldüğünde skordan **çıkarılmıştır**
-  (ör. güç yasası uyum artığı, yüz/arka plan ham enerji farkı); ayırt etmeyen
-  bir ölçüyü skora sokmak kanıt uydurmaktır.
-
-PAD ve deepfake tespiti tek başına yeterli bir güvenlik katmanı değildir;
-güvenilir yakalama, enjeksiyon savunması ve kimlik doğrulamayla birlikte
-kullanılmalıdır.
+| Sürüm | Dal / Etiket | Özet |
+|---|---|---|
+| `0.3.0` | `orijinal-v0.3` / `v0.3-orijinal` | Dokunulmaz anı sürümü (orijinal motor + temiz taban düzeltmesi). |
+| `1.0.0` | `v1` / `v1.0.0` | `pyproject.toml`, `sys.path.insert` temizliği, `pytest` paketi, GitHub Actions CI. |
+| `1.1.0` | `v1` / `v1.1.0` | Gerçek veri seti adaptörü (`FaceForensics++`, `Celeb-DF`, `GenImage`, `CASIA-FASD`, CSV), sürümlü `thresholds.json` profili ve güven dağılımları. |
+| `1.2.0` | `v1` / `v1.2.0` | REST API sertleştirme (boyut/MIME/magic-byte, CORS, garantili geçici dosya temizliği), iki modlu demo, ısı haritası düzeltmesi ve `Dockerfile`. |
+| `1.3.0` | `v1` / `v1.3.0` | Türkçe/İngilizce açık kaynak dokümantasyon, `CHANGELOG.md` ve opsiyonel `ExternalVerifier` / `HybridPipeline` sözleşmesi. |
 
 ---
 
-## Literatür dayanağı
+## Dürüstlük Notu ve Bilinen Sınırlar
+
+- **Sentetik ≠ saha doğruluğu:** Depodaki varsayılan profil (`thresholds.synthetic.default.json`) ve örnek raporlar sentetik veriden gelir. Gerçek saha başarımı ancak gerçek ve izinli veri setleriyle kalibrasyon sonrası ölçülebilir.
+- **Modelsiz çekirdek sınırı:** Çekirdek kasıtlı olarak eğitimsizdir; yüksek çözünürlüklü ekran/baskı veya yeni nesil üreticiler bazı tekil sinyalleri bastırabilir.
+- **Ayırt etmeyen özellikler skora zorlanmaz:** Ölçümde ayırmadığı görülen göstergeler (ör. ham yüz/arka plan enerji farkı, güç yasası uyum artığı) skordan çıkarılır; CFA yokluğu asla tek başına kanıt sayılmaz.
+- Tek başına güvenlik katmanı değildir; kimlik doğrulama ve enjeksiyon savunmasıyla birlikte kullanılmalıdır.
+
+---
+
+## Literatür Dayanağı
 
 - Odena, Dumoulin, Olah — *Deconvolution and Checkerboard Artifacts*, Distill 2016
 - Durall, Keuper, Keuper — *Watch your Up-Convolution*, CVPR 2020
 - Zhang, Karaman, Chang — *Detecting and Simulating Artifacts in GAN Fake Images*, WIFS 2019
-- Corvi vd. — *On the detection of synthetic images generated by diffusion models*, ICASSP 2023
+- Corvi et al. — *On the detection of synthetic images generated by diffusion models*, ICASSP 2023
 - Popescu & Farid — *Exposing Digital Forgeries in Color Filter Array Interpolated Images*, IEEE TSP 2005
-- Ferrara, Bianchi, De Rosa, Piva — *Image Forgery Localization via Fine-Grained Analysis of CFA Artifacts*, IEEE TIFS 2012
+- Ferrara et al. — *Image Forgery Localization via Fine-Grained Analysis of CFA Artifacts*, IEEE TIFS 2012
 - Patel, Han, Jain — *Secure Face Unlock: Spoof Detection on Smartphones*, IEEE TIFS 2016
 - Garcia & Queiroz — *Face-Spoofing 2D-Detection Based on Moiré-Pattern Analysis*, IEEE TIFS 2015
-- Mallat — *A Wavelet Tour of Signal Processing*
