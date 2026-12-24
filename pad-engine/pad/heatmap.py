@@ -28,13 +28,18 @@ RENK_KAGIT = (238, 240, 237)
 RENK_PATINA = (104, 111, 47)
 
 
-def harmanla(sonuclar: list[ChannelResult], sekil: tuple[int, int]) -> np.ndarray:
+def harmanla(
+    sonuclar: list[ChannelResult],
+    sekil: tuple[int, int],
+    agirliklar: dict[str, float] | None = None,
+) -> np.ndarray:
     """
     Kanal ısı haritalarını katkılarıyla ağırlıklandırıp birleştirir.
 
     Karışım: ağırlıklı ortalama ile piksel-bazlı maksimumun ortası. Ortalama
     yaygın şüpheyi, maksimum ise tek bir kanalın güçlü lokalizasyonunu korur.
     """
+    tablo = agirliklar if agirliklar is not None else VARSAYILAN_AGIRLIKLAR
     h, w = int(sekil[0]), int(sekil[1])
     toplam = np.zeros((h, w), np.float32)
     enbuyuk = np.zeros((h, w), np.float32)
@@ -46,7 +51,7 @@ def harmanla(sonuclar: list[ChannelResult], sekil: tuple[int, int]) -> np.ndarra
         if hm.shape[:2] != (h, w):
             hm = cv2.resize(hm, (w, h), interpolation=cv2.INTER_LINEAR)
         hm = np.clip(hm, 0.0, 1.0)
-        katki = float(VARSAYILAN_AGIRLIKLAR.get(r.name, 1.0)) * r.confidence * r.attack_score
+        katki = float(tablo.get(r.name, 1.0)) * r.confidence * r.attack_score
         if katki <= 0:
             continue
         toplam += katki * hm

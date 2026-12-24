@@ -11,6 +11,7 @@ Kullanım:
 
 from __future__ import annotations
 
+import os
 import time
 
 import cv2
@@ -19,6 +20,7 @@ import numpy as np
 from . import channels as _channels  # kanal kayıtlarını tetikler
 from . import fusion, heatmap
 from .base import BaseChannel, kanal_olustur, kayitli_kanallar
+from .calibration import CalibrationProfile, kalibrasyon_yukle
 from .io_utils import baglam_olustur
 from .types import AnalysisContext, PadReport
 
@@ -30,6 +32,7 @@ class PadEngine:
         self,
         kanallar: list[str] | None = None,
         agirliklar: dict[str, float] | None = None,
+        profil: CalibrationProfile | str | os.PathLike[str] | None = None,
     ) -> None:
         # Varsayılan, KAYITLI TÜM kanallar değil `VARSAYILAN_SIRA`dır: kayıt
         # defteri deepfake süzgecinin kanallarını da içerir (bkz.
@@ -38,8 +41,25 @@ class PadEngine:
         bilinmeyen = [a for a in adlar if a not in kayitli_kanallar()]
         if bilinmeyen:
             raise ValueError(f"bilinmeyen kanal(lar): {bilinmeyen}")
+        if isinstance(profil, (str, os.PathLike)):
+            self.profil: CalibrationProfile | None = kalibrasyon_yukle(profil)
+        else:
+            self.profil = profil.validate() if profil is not None else None
         self.kanallar: list[BaseChannel] = [kanal_olustur(a) for a in adlar]
-        self.agirliklar = agirliklar
+        if agirliklar is not None:
+            self.agirliklar: dict[str, float] = dict(agirliklar)
+        elif self.profil is not None:
+            self.agirliklar = dict(self.profil.pad.weights)
+        else:
+            self.agirliklar = dict(fusion.VARSAYILAN_AGIRLIKLAR)
+        if self.profil is not None:
+            self.esik_supheli = self.profil.pad.threshold_suspicious
+            self.esik_yuksek = self.profil.pad.threshold_high_risk
+            self.min_ret_guveni = self.profil.pad.min_reject_confidence
+        else:
+            self.esik_supheli = fusion.ESIK_SUPHELI
+            self.esik_yuksek = fusion.ESIK_YUKSEK
+            self.min_ret_guveni = fusion.MIN_RET_GUVENI
 
     # --- çekirdek --------------------------------------------------------
     def calistir(
@@ -56,11 +76,19 @@ class PadEngine:
             sonuclar.append(kanal.analyze(ctx))
         sure_ms = (time.perf_counter() - t0) * 1000.0
 
-        rapor = fusion.rapor_olustur(sonuclar, ctx.kaynak, sure_ms, agirliklar=self.agirliklar)
+        rapor = fusion.rapor_olustur(
+            sonuclar,
+            ctx.kaynak,
+            sure_ms,
+            agirliklar=self.agirliklar,
+            esik_supheli=self.esik_supheli,
+            esik_yuksek=self.esik_yuksek,
+            min_ret_guveni=self.min_ret_guveni,
+        )
 
         # ısı haritası birleştir ve gerekirse yaz
         birincil = ctx.primary.bgr
-        heat = heatmap.harmanla(sonuclar, birincil.shape[:2])
+        heat = heatmap.harmanla(sonuclar, birincil.shape[:2], agirliklar=self.agirliklar)
         if isi_haritasi_yolu:
             kapli = heatmap.kapla(birincil, heat, alpha=0.55)
             cv2.imwrite(isi_haritasi_yolu, kapli)

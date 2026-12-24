@@ -151,14 +151,21 @@ def saldiri_turu_belirle(
     return birinci_tur
 
 
-def karar_ver(risk_0_100: float, guven: float) -> tuple[str, str]:
+def karar_ver(
+    risk_0_100: float,
+    guven: float,
+    *,
+    esik_supheli: float = ESIK_SUPHELI,
+    esik_yuksek: float = ESIK_YUKSEK,
+    min_ret_guveni: float = MIN_RET_GUVENI,
+) -> tuple[str, str]:
     """Risk skoru ve güvenden (sonuç sınıfı, karar) üretir."""
-    if risk_0_100 < ESIK_SUPHELI:
+    if risk_0_100 < esik_supheli:
         return SONUC_GERCEK, KARAR_KABUL
-    if risk_0_100 < ESIK_YUKSEK:
+    if risk_0_100 < esik_yuksek:
         return SONUC_SUPHELI, KARAR_INCELE
     # Yüksek risk: ancak güven yeterliyse otomatik RET; değilse insan incelemesi
-    if guven < MIN_RET_GUVENI:
+    if guven < min_ret_guveni:
         return SONUC_YUKSEK_RISK, KARAR_INCELE
     return SONUC_YUKSEK_RISK, KARAR_RED
 
@@ -177,17 +184,20 @@ def aciklama_uret(
     risk: float,
     saldiri_turu: str,
     paylar: dict[str, float] | None = None,
+    *,
+    esik_supheli: float = ESIK_SUPHELI,
+    esik_yuksek: float = ESIK_YUKSEK,
 ) -> tuple[str, list[str]]:
     """Türkçe açıklama paragrafı ve katkıya göre sıralı kanıt cümleleri."""
     paylar = paylar or {}
     tur_metni = _SALDIRI_TR.get(saldiri_turu, saldiri_turu)
 
-    if risk < ESIK_SUPHELI:
+    if risk < esik_supheli:
         ana = (
             f"Analiz edilen görüntüde canlı ve gerçek bir sunuma dair bulgular baskın; "
             f"risk skoru {risk:.0f}/100. {tur_metni.capitalize()}."
         )
-    elif risk < ESIK_YUKSEK:
+    elif risk < esik_yuksek:
         ana = (
             f"Görüntüde sunum saldırısına işaret eden bulgular var ancak kesin değil; "
             f"risk skoru {risk:.0f}/100 ile şüpheli bölgede. Öne çıkan bulgu: {tur_metni}. "
@@ -221,15 +231,32 @@ def rapor_olustur(
     sure_ms: float,
     transaction_id: str | None = None,
     agirliklar: dict[str, float] | None = None,
+    *,
+    esik_supheli: float = ESIK_SUPHELI,
+    esik_yuksek: float = ESIK_YUKSEK,
+    min_ret_guveni: float = MIN_RET_GUVENI,
 ) -> PadReport:
     """Kanal sonuçlarından tam PadReport üretir."""
     risk, guven, paylar = fuzyon(sonuclar, agirliklar)
     saldiri = saldiri_turu_belirle(sonuclar, agirliklar)
-    if risk < ESIK_SUPHELI:
+    if risk < esik_supheli:
         # düşük riskte saldırı türü ilan etme
         saldiri = SALDIRI_YOK
-    sonuc, karar = karar_ver(risk, guven)
-    aciklama, kanitlar = aciklama_uret(sonuclar, risk, saldiri, paylar)
+    sonuc, karar = karar_ver(
+        risk,
+        guven,
+        esik_supheli=esik_supheli,
+        esik_yuksek=esik_yuksek,
+        min_ret_guveni=min_ret_guveni,
+    )
+    aciklama, kanitlar = aciklama_uret(
+        sonuclar,
+        risk,
+        saldiri,
+        paylar,
+        esik_supheli=esik_supheli,
+        esik_yuksek=esik_yuksek,
+    )
 
     hatalar = [f"{r.name}: {r.error}" for r in sonuclar if r.error]
 

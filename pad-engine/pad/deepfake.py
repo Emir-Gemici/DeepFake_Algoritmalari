@@ -60,6 +60,7 @@ güçlü moiré, "deepfake" yerine "ekran replay" demeyi gerektirir.
 
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -70,6 +71,7 @@ import numpy as np
 from . import channels as _channels
 from . import fusion, heatmap
 from .base import BaseChannel, kanal_olustur, kayitli_kanallar
+from .calibration import CalibrationProfile, kalibrasyon_yukle
 from .io_utils import baglam_olustur
 from .types import (
     KARAR_INCELE,
@@ -155,25 +157,36 @@ TEMIZ_TABAN: dict[str, float] = {
 TABAN_VARSAYILAN = 0.20
 
 
-def taban_ustu(kanal_adi: str, skor: float) -> float:
+def taban_ustu(
+    kanal_adi: str,
+    skor: float,
+    taban_tablosu: dict[str, float] | None = None,
+    varsayilan_taban: float = TABAN_VARSAYILAN,
+) -> float:
     """Kanalın temiz tabanını aşan, 0..1'e normalize edilmiş payı."""
-    taban = float(TEMIZ_TABAN.get(kanal_adi, TABAN_VARSAYILAN))
+    tablo = taban_tablosu if taban_tablosu is not None else TEMIZ_TABAN
+    taban = float(tablo.get(kanal_adi, varsayilan_taban))
     taban = float(np.clip(taban, 0.0, 0.95))
     return float(np.clip((float(skor) - taban) / (1.0 - taban), 0.0, 1.0))
 
 
-def taban_duzeltilmis(sonuclar: list[ChannelResult]) -> list[ChannelResult]:
+def taban_duzeltilmis(
+    sonuclar: list[ChannelResult],
+    taban_tablosu: dict[str, float] | None = None,
+    varsayilan_taban: float = TABAN_VARSAYILAN,
+) -> list[ChannelResult]:
     """
     Füzyona girecek kopyaları üretir: skor yerine taban üstü katkı.
 
     Raporlanan sonuç NESNELERİ değişmez — kullanıcı ham ölçümü görmeye devam
     eder; yalnızca karara giren değer düzeltilir. İkisi de metriklere yazılır.
     """
+    tablo = taban_tablosu if taban_tablosu is not None else TEMIZ_TABAN
     duzeltilmis: list[ChannelResult] = []
     for r in sonuclar:
-        katki = taban_ustu(r.name, r.attack_score)
+        katki = taban_ustu(r.name, r.attack_score, taban_tablosu=tablo, varsayilan_taban=varsayilan_taban)
         r.metrics["ham_skor"] = float(r.attack_score)
-        r.metrics["temiz_taban"] = float(TEMIZ_TABAN.get(r.name, TABAN_VARSAYILAN))
+        r.metrics["temiz_taban"] = float(tablo.get(r.name, varsayilan_taban))
         r.metrics["taban_ustu_katki"] = katki
         duzeltilmis.append(replace(r, attack_score=katki))
     return duzeltilmis
@@ -325,7 +338,13 @@ class DeepfakeRaporu:
         return sozlesme
 
 
-def _katman_ozeti(katman: Katman, sonuclar: dict[str, ChannelResult]) -> KatmanSonucu:
+def _katman_ozeti(
+    katman: Katman,
+    sonuclar: dict[str, ChannelResult],
+    *,
+    agirliklar: dict[str, float] | None = None,
+    takildi_esik: float = KATMAN_TAKILDI_ESIK,
+) -> KatmanSonucu:
     """
     Bir katmanın kanallarını güvenle ağırlıklandırarak özetler.
 
@@ -334,6 +353,7 @@ def _katman_ozeti(katman: Katman, sonuclar: dict[str, ChannelResult]) -> KatmanS
     tek bir kesin izin (ör. net bir dikiş) katmanı yakmasını temsil eder —
     füzyondaki aynı fikrin katman ölçeğindeki karşılığı.
     """
+    tablo = agirliklar if agirliklar is not None else DEEPFAKE_AGIRLIKLARI
     ozet = KatmanSonucu(ad=katman.ad, baslik=katman.baslik, yontem=katman.yontem)
     toplam_katki = 0.0
     toplam_skor = 0.0
@@ -347,7 +367,7 @@ def _katman_ozeti(katman: Katman, sonuclar: dict[str, ChannelResult]) -> KatmanS
             ozet.atlanan.append(ad)
             continue
         ozet.kanallar.append(ad)
-        katki = float(DEEPFAKE_AGIRLIKLARI.get(ad, 1.0)) * float(r.confidence)
+        katki = float(tablo.get(ad, 1.0)) * float(r.confidence)
         toplam_katki += katki
         toplam_skor += katki * float(r.attack_score)
         if en_guclu is None or r.attack_score > en_guclu.attack_score:
@@ -361,14 +381,22 @@ def _katman_ozeti(katman: Katman, sonuclar: dict[str, ChannelResult]) -> KatmanS
     ozet.olculdu = True
     ozet.skor = float(np.clip(0.5 * ortalama + 0.5 * float(en_guclu.attack_score), 0.0, 1.0))
     # Katman güveni: içindeki kanalların ağırlıkça ne kadarının konuşabildiği.
-    olabilecek = sum(float(DEEPFAKE_AGIRLIKLARI.get(a, 1.0)) for a in katman.kanallar)
+    olabilecek = sum(float(tablo.get(a, 1.0)) for a in katman.kanallar)
     ozet.guven = float(np.clip(toplam_katki / max(olabilecek, 1e-9), 0.0, 1.0))
-    ozet.takildi = bool(ozet.skor >= KATMAN_TAKILDI_ESIK)
+    ozet.takildi = bool(ozet.skor >= takildi_esik)
     ozet.kanit = en_guclu.evidence[0] if en_guclu.evidence else ""
     return ozet
 
 
-def _saldiri_turu(sonuclar: list[ChannelResult], risk: float) -> str:
+def _saldiri_turu(
+    sonuclar: list[ChannelResult],
+    risk: float,
+    *,
+    esik_supheli: float = ESIK_SUPHELI,
+    takildi_esik: float = KATMAN_TAKILDI_ESIK,
+    moire_baskinlik_esik: float = MOIRE_BASKINLIK_ESIK,
+    moire_min_guven: float = MOIRE_MIN_GUVEN,
+) -> str:
     """
     Süzgecin saldırı türü kararı.
 
@@ -379,14 +407,14 @@ def _saldiri_turu(sonuclar: list[ChannelResult], risk: float) -> str:
     replay'dir. Bu ayrımı yapmamak, her ekran fotoğrafını "deepfake" ilan
     etmek olurdu.
     """
-    if risk < ESIK_SUPHELI:
+    if risk < esik_supheli:
         return SALDIRI_YOK
     moire = next((r for r in sonuclar if r.name == "moire"), None)
     if (
         moire is not None
         and moire.error is None
-        and moire.confidence >= MOIRE_MIN_GUVEN
-        and moire.attack_score >= MOIRE_BASKINLIK_ESIK
+        and moire.confidence >= moire_min_guven
+        and moire.attack_score >= moire_baskinlik_esik
     ):
         return SALDIRI_EKRAN_REPLAY
     # Üretim izlerinden en az biri gerçekten konuşuyor mu?
@@ -396,25 +424,38 @@ def _saldiri_turu(sonuclar: list[ChannelResult], risk: float) -> str:
         if r.name in ("genai_spektrum", "harman_siniri", "sensor_izi", "zamansal_genai")
         and r.error is None
         and r.confidence > 0.0
-        and r.attack_score >= KATMAN_TAKILDI_ESIK
+        and r.attack_score >= takildi_esik
     ]
     if uretim:
         return SALDIRI_DEEPFAKE
     return SALDIRI_BELIRSIZ
 
 
-def _karar_ver(risk: float, guven: float) -> tuple[str, str]:
-    if risk < ESIK_SUPHELI:
+def _karar_ver(
+    risk: float,
+    guven: float,
+    *,
+    esik_supheli: float = ESIK_SUPHELI,
+    esik_yuksek: float = ESIK_YUKSEK,
+    min_ret_guveni: float = MIN_RET_GUVENI,
+) -> tuple[str, str]:
+    if risk < esik_supheli:
         return SONUC_GERCEK, KARAR_KABUL
-    if risk < ESIK_YUKSEK:
+    if risk < esik_yuksek:
         return SONUC_SUPHELI, KARAR_INCELE
-    if guven < MIN_RET_GUVENI:
+    if guven < min_ret_guveni:
         return SONUC_YUKSEK_RISK, KARAR_INCELE
     return SONUC_YUKSEK_RISK, KARAR_RED
 
 
 def _aciklama(
-    risk: float, saldiri: str, katmanlar: list[KatmanSonucu], video_mu: bool
+    risk: float,
+    saldiri: str,
+    katmanlar: list[KatmanSonucu],
+    video_mu: bool,
+    *,
+    esik_supheli: float = ESIK_SUPHELI,
+    esik_yuksek: float = ESIK_YUKSEK,
 ) -> str:
     takilan = [k for k in katmanlar if k.takildi]
     olculen = [k for k in katmanlar if k.olculdu]
@@ -425,7 +466,7 @@ def _aciklama(
         else "yok"
     )
 
-    if risk < ESIK_SUPHELI:
+    if risk < esik_supheli:
         if takilan:
             return (
                 f"{tur} süzgecin {len(olculen)} ölçülebilen katmanından "
@@ -437,7 +478,7 @@ def _aciklama(
             f"{tur} matematiksel süzgecin {len(olculen)} ölçülebilen katmanının "
             f"hiçbirinde üretim izi bırakmadı; risk {risk:.0f}/100. Model kullanılmadı."
         )
-    if risk < ESIK_YUKSEK:
+    if risk < esik_yuksek:
         return (
             f"{tur} süzgecin {len(takilan)}/{len(olculen)} katmanında iz bıraktı; "
             f"risk {risk:.0f}/100 ile şüpheli bölgede. Takılan katmanlar: {dokum}. "
@@ -468,11 +509,40 @@ class DeepfakeSuzgeci:
         disari = rapor.to_contract()   # ortak JSON + katman dökümü
     """
 
-    def __init__(self, kanallar: list[str] | None = None) -> None:
+    def __init__(
+        self,
+        kanallar: list[str] | None = None,
+        profil: CalibrationProfile | str | os.PathLike[str] | None = None,
+    ) -> None:
         adlar = kanallar or list(_channels.DEEPFAKE_SIRA)
         bilinmeyen = [a for a in adlar if a not in kayitli_kanallar()]
         if bilinmeyen:
             raise ValueError(f"bilinmeyen kanal(lar): {bilinmeyen}")
+        if isinstance(profil, (str, os.PathLike)):
+            self.profil: CalibrationProfile | None = kalibrasyon_yukle(profil)
+        else:
+            self.profil = profil.validate() if profil is not None else None
+        if self.profil is not None:
+            df_cfg = self.profil.deepfake
+            self.temiz_taban = dict(df_cfg.clean_baseline)
+            self.varsayilan_taban = df_cfg.default_baseline
+            self.agirliklar = dict(df_cfg.weights)
+            self.esik_supheli = df_cfg.threshold_suspicious
+            self.esik_yuksek = df_cfg.threshold_high_risk
+            self.min_ret_guveni = df_cfg.min_reject_confidence
+            self.katman_takildi_esik = df_cfg.layer_trigger_threshold
+            self.moire_baskinlik_esik = df_cfg.moire_dominance_threshold
+            self.moire_min_guven = df_cfg.moire_min_confidence
+        else:
+            self.temiz_taban = dict(TEMIZ_TABAN)
+            self.varsayilan_taban = TABAN_VARSAYILAN
+            self.agirliklar = dict(DEEPFAKE_AGIRLIKLARI)
+            self.esik_supheli = ESIK_SUPHELI
+            self.esik_yuksek = ESIK_YUKSEK
+            self.min_ret_guveni = MIN_RET_GUVENI
+            self.katman_takildi_esik = KATMAN_TAKILDI_ESIK
+            self.moire_baskinlik_esik = MOIRE_BASKINLIK_ESIK
+            self.moire_min_guven = MOIRE_MIN_GUVEN
         self.kanal_adlari = adlar
         self.kanallar: list[BaseChannel] = [kanal_olustur(a) for a in adlar]
 
@@ -489,16 +559,55 @@ class DeepfakeSuzgeci:
 
         # Karar, kanalların TEMİZ TABANINI AŞAN payından verilir (bkz.
         # TEMIZ_TABAN). Raporlanan kanal skorları ham kalır.
-        katki_sonuclari = taban_duzeltilmis(sonuclar)
-        risk, guven, paylar = fusion.fuzyon(katki_sonuclari, DEEPFAKE_AGIRLIKLARI)
-        saldiri = _saldiri_turu(katki_sonuclari, risk)
-        sonuc, karar = _karar_ver(risk, guven)
+        katki_sonuclari = taban_duzeltilmis(
+            sonuclar,
+            taban_tablosu=self.temiz_taban,
+            varsayilan_taban=self.varsayilan_taban,
+        )
+        risk, guven, paylar = fusion.fuzyon(katki_sonuclari, self.agirliklar)
+        saldiri = _saldiri_turu(
+            katki_sonuclari,
+            risk,
+            esik_supheli=self.esik_supheli,
+            takildi_esik=self.katman_takildi_esik,
+            moire_baskinlik_esik=self.moire_baskinlik_esik,
+            moire_min_guven=self.moire_min_guven,
+        )
+        sonuc, karar = _karar_ver(
+            risk,
+            guven,
+            esik_supheli=self.esik_supheli,
+            esik_yuksek=self.esik_yuksek,
+            min_ret_guveni=self.min_ret_guveni,
+        )
 
         katki_haritasi = {r.name: r for r in katki_sonuclari}
-        katmanlar = [_katman_ozeti(k, katki_haritasi) for k in KATMANLAR]
+        katmanlar = [
+            _katman_ozeti(
+                k,
+                katki_haritasi,
+                agirliklar=self.agirliklar,
+                takildi_esik=self.katman_takildi_esik,
+            )
+            for k in KATMANLAR
+        ]
 
-        aciklama = _aciklama(risk, saldiri, katmanlar, ctx.video_mu)
-        _ana, kanitlar = fusion.aciklama_uret(sonuclar, risk, saldiri, paylar)
+        aciklama = _aciklama(
+            risk,
+            saldiri,
+            katmanlar,
+            ctx.video_mu,
+            esik_supheli=self.esik_supheli,
+            esik_yuksek=self.esik_yuksek,
+        )
+        _ana, kanitlar = fusion.aciklama_uret(
+            sonuclar,
+            risk,
+            saldiri,
+            paylar,
+            esik_supheli=self.esik_supheli,
+            esik_yuksek=self.esik_yuksek,
+        )
 
         rapor = PadReport(
             risk_score=risk,
@@ -517,7 +626,9 @@ class DeepfakeSuzgeci:
         birincil = ctx.primary.bgr
         # Isı haritası da karara giren katkıyla ağırlıklandırılır: ekranda
         # kırmızı olan yer, karara gerçekten katkı veren yer olmalıdır.
-        heat = self._isi_harmanla(katki_sonuclari, birincil.shape[:2])
+        heat = self._isi_harmanla(
+            katki_sonuclari, birincil.shape[:2], agirliklar=self.agirliklar
+        )
         if isi_haritasi_yolu:
             cv2.imwrite(isi_haritasi_yolu, heatmap.kapla(birincil, heat, alpha=0.55))
             rapor.heatmap_path = isi_haritasi_yolu
@@ -545,7 +656,11 @@ class DeepfakeSuzgeci:
 
     # --- yardımcı ---------------------------------------------------------
     @staticmethod
-    def _isi_harmanla(sonuclar: list[ChannelResult], sekil: tuple[int, int]) -> np.ndarray:
+    def _isi_harmanla(
+        sonuclar: list[ChannelResult],
+        sekil: tuple[int, int],
+        agirliklar: dict[str, float] | None = None,
+    ) -> np.ndarray:
         """
         `heatmap.harmanla` ile aynı karışım, ama DEEPFAKE ağırlıklarıyla.
 
@@ -553,6 +668,7 @@ class DeepfakeSuzgeci:
         deepfake ağırlık tablosuyla uygulanır: ısı haritası, karara katkı
         veren kanalları yansıtmalıdır.
         """
+        tablo = agirliklar if agirliklar is not None else DEEPFAKE_AGIRLIKLARI
         h, w = int(sekil[0]), int(sekil[1])
         toplam = np.zeros((h, w), np.float32)
         enbuyuk = np.zeros((h, w), np.float32)
@@ -564,7 +680,7 @@ class DeepfakeSuzgeci:
             if hm.shape[:2] != (h, w):
                 hm = cv2.resize(hm, (w, h), interpolation=cv2.INTER_LINEAR)
             hm = np.clip(hm, 0.0, 1.0)
-            katki = float(DEEPFAKE_AGIRLIKLARI.get(r.name, 1.0)) * r.confidence * r.attack_score
+            katki = float(tablo.get(r.name, 1.0)) * r.confidence * r.attack_score
             if katki <= 0:
                 continue
             toplam += katki * hm

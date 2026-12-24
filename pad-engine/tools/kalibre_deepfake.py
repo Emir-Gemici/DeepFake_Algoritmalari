@@ -522,6 +522,136 @@ def temiz_taban_olc(adet: int = 12, dizin: str | None = None) -> int:
     return 0
 
 
+def _esik_oner(gercek_riskler: list[float], sahte_riskler: list[float], veri_kaynagi: str, mevcut_suphe: float, mevcut_yuksek: float) -> tuple[float, float]:
+    if not gercek_riskler or not sahte_riskler:
+        return mevcut_suphe, mevcut_yuksek
+    g = np.asarray(gercek_riskler, dtype=np.float64)
+    s = np.asarray(sahte_riskler, dtype=np.float64)
+    # EER'e yakın dengeli karar eşiği (ızgara arama, deterministik)
+    adaylar = np.linspace(1.0, 99.0, 197)
+    en_iyi_esik = float(np.median(np.concatenate([g, s])))
+    en_iyi_hata = 2.0
+    for t in adaylar:
+        bpcer = float(np.mean(g >= t))
+        apcer = float(np.mean(s < t))
+        fark = abs(bpcer - apcer)
+        acer = 0.5 * (bpcer + apcer)
+        skor = acer + 0.05 * fark
+        if skor < en_iyi_hata:
+            en_iyi_hata = skor
+            en_iyi_esik = float(t)
+    suphe = float(np.clip(en_iyi_esik, 5.0, 85.0))
+    if veri_kaynagi == "sentetik":
+        # Sentetik kalibrasyonda otomatik RET eşiği muhafazakâr tutulur.
+        yuksek = float(np.clip(max(suphe + 15.0, float(np.max(s)) + 5.0, mevcut_yuksek), suphe + 5.0, 95.0))
+    else:
+        p95_gercek = float(np.percentile(g, 95))
+        p75_sahte = float(np.percentile(s, 75))
+        yuksek = float(np.clip(max(suphe + 10.0, p95_gercek + 5.0, p75_sahte), suphe + 5.0, 95.0))
+    return round(suphe, 2), round(yuksek, 2)
+
+
+def profil_kalibre_et(kume, mod: str = "deepfake", max_kare: int = 30):
+    """Veri kümesinden sürümlü CalibrationProfile üretir (deterministik)."""
+    from pad.calibration import CalibrationProfile
+    from pad.deepfake import DeepfakeSuzgeci, taban_duzeltilmis
+    from pad.engine import PadEngine
+    from pad.fusion import fuzyon
+    from pad.io_utils import baglam_olustur
+
+    gercek_ornekler = [o for o in kume.ornekler if o.etiket == 0]
+    sahte_ornekler = [o for o in kume.ornekler if o.etiket == 1]
+    profil = CalibrationProfile.default()
+    profil.profile_name = f"{kume.veri_seti or kume.format}_{kume.veri_kaynagi}"
+    profil.data_source = kume.veri_kaynagi
+    profil.dataset_name = kume.veri_seti or kume.format
+    profil.sample_counts = {"gercek": len(gercek_ornekler), "sahte": len(sahte_ornekler)}
+    if kume.veri_kaynagi == "sentetik":
+        profil.notes = (
+            "Sentetik veri kümesinden kalibre edildi. Saha doğruluğu değildir; "
+            "gerçek veri kümesi ile yeniden kalibrasyon gerekir."
+        )
+    else:
+        profil.notes = (
+            f"Yerel gerçek veri kümesinden ({profil.dataset_name}, format={kume.format}) "
+            "deterministik olarak kalibre edildi."
+        )
+
+    # Bağlamları bir kez yükle (hem deepfake hem pad istenirse tekrar okuma yok)
+    if mod in ("deepfake", "tumu"):
+        suzgec = DeepfakeSuzgeci()
+        ham_gercek: list[list] = []
+        ham_sahte: list[list] = []
+        kanal_taban_deger: dict[str, list[float]] = {}
+        for o in kume.ornekler:
+            ctx = baglam_olustur(o.yol, max_kare=max_kare)
+            sonuclar = [k.analyze(ctx) for k in suzgec.kanallar]
+            if o.etiket == 0:
+                ham_gercek.append(sonuclar)
+                for c in sonuclar:
+                    if c.error is None and c.confidence > 0.0:
+                        kanal_taban_deger.setdefault(c.name, []).append(float(c.attack_score))
+            else:
+                ham_sahte.append(sonuclar)
+
+        for kad, degerler in kanal_taban_deger.items():
+            profil.deepfake.clean_baseline[kad] = float(
+                np.clip(np.median(np.asarray(degerler, dtype=np.float64)), 0.0, 0.95)
+            )
+
+        g_risk: list[float] = []
+        s_risk: list[float] = []
+        for sonuclar in ham_gercek:
+            katki = taban_duzeltilmis(
+                sonuclar,
+                taban_tablosu=profil.deepfake.clean_baseline,
+                varsayilan_taban=profil.deepfake.default_baseline,
+            )
+            r, _, _ = fuzyon(katki, profil.deepfake.weights)
+            g_risk.append(r)
+        for sonuclar in ham_sahte:
+            katki = taban_duzeltilmis(
+                sonuclar,
+                taban_tablosu=profil.deepfake.clean_baseline,
+                varsayilan_taban=profil.deepfake.default_baseline,
+            )
+            r, _, _ = fuzyon(katki, profil.deepfake.weights)
+            s_risk.append(r)
+
+        suphe, yuksek = _esik_oner(
+            g_risk,
+            s_risk,
+            kume.veri_kaynagi,
+            profil.deepfake.threshold_suspicious,
+            profil.deepfake.threshold_high_risk,
+        )
+        profil.deepfake.threshold_suspicious = suphe
+        profil.deepfake.threshold_high_risk = yuksek
+
+    if mod in ("pad", "tumu"):
+        motor = PadEngine()
+        g_pad: list[float] = []
+        s_pad: list[float] = []
+        for o in kume.ornekler:
+            rapor = motor.analiz_et_dosya(o.yol, max_kare=max_kare)
+            if o.etiket == 0:
+                g_pad.append(rapor.risk_score)
+            else:
+                s_pad.append(rapor.risk_score)
+        suphe_p, yuksek_p = _esik_oner(
+            g_pad,
+            s_pad,
+            kume.veri_kaynagi,
+            profil.pad.threshold_suspicious,
+            profil.pad.threshold_high_risk,
+        )
+        profil.pad.threshold_suspicious = suphe_p
+        profil.pad.threshold_high_risk = yuksek_p
+
+    profil.validate()
+    return profil
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Deepfake süzgeci eşik kalibrasyonu")
     ap.add_argument("--dizin", default=None, help="gerçek görüntü klasörü (negatif kabul edilir)")
@@ -529,7 +659,51 @@ def main(argv=None) -> int:
     ap.add_argument("--en-fazla", type=int, default=6, help="klasör başına örnek sayısı")
     ap.add_argument("--taban", action="store_true",
                     help="kanal başına TEMİZ TABAN ölç (pad/deepfake.py TEMIZ_TABAN tablosu)")
+    ap.add_argument("--set", dest="set_yolu", default=None,
+                    help="standart veri seti dizini (FaceForensics++, Celeb-DF, GenImage, CASIA-FASD, CSV)")
+    ap.add_argument("--csv", dest="csv_yolu", default=None, help="etiketli CSV manifest dosyası")
+    ap.add_argument("--format", default="auto",
+                    choices=["auto", "csv", "dizin", "faceforensics", "celebdf", "genimage", "casia_fasd"])
+    ap.add_argument("--veri-kaynagi", default="otomatik",
+                    choices=["otomatik", "sentetik", "gercek"],
+                    help="veri kaynağını açıkça etiketle (dürüstlük için)")
+    ap.add_argument("--veri-adi", default="", help="raporda/profilde görünecek veri seti adı")
+    ap.add_argument("--mod", default="deepfake", choices=["deepfake", "pad", "tumu"],
+                    help="kalibre edilecek iş yükü")
+    ap.add_argument("--max-kare", type=int, default=30)
+    ap.add_argument("--max-ornek", type=int, default=None)
+    ap.add_argument("--cikti-profil", default=None,
+                    help="sürümlü JSON kalibrasyon profili çıktı yolu (ör. thresholds.json)")
     a = ap.parse_args(argv)
+
+    if a.cikti_profil:
+        from pad.calibration import kalibrasyon_kaydet
+        from tools.datasets import veri_kumesi_yukle
+
+        kume = veri_kumesi_yukle(
+            set_yolu=a.set_yolu,
+            csv_yolu=a.csv_yolu,
+            gercek_dizin=a.dizin,
+            sahte_dizin=a.sahte_dizin,
+            format=a.format,
+            veri_kaynagi=a.veri_kaynagi,
+            veri_seti=a.veri_adi,
+            max_ornek=a.max_ornek,
+        )
+        profil = profil_kalibre_et(kume, mod=a.mod, max_kare=a.max_kare)
+        cikti_yol = kalibrasyon_kaydet(profil, a.cikti_profil)
+        print(f"VERİ KAYNAĞI: {profil.data_source.upper()} ({profil.dataset_name})")
+        print(f"Örnekler: {profil.sample_counts['gercek']} gerçek + {profil.sample_counts['sahte']} sahte")
+        print(
+            f"Deepfake eşikleri: şüpheli={profil.deepfake.threshold_suspicious:.2f}, "
+            f"yüksek={profil.deepfake.threshold_high_risk:.2f}"
+        )
+        print(
+            f"PAD eşikleri: şüpheli={profil.pad.threshold_suspicious:.2f}, "
+            f"yüksek={profil.pad.threshold_high_risk:.2f}"
+        )
+        print(f"Kalibrasyon profili yazıldı: {cikti_yol}")
+        return 0
 
     if a.taban:
         return temiz_taban_olc(adet=max(4, a.en_fazla * 2), dizin=a.dizin)

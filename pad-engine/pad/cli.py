@@ -201,6 +201,7 @@ def main(argv=None) -> int:
         p.add_argument("--isi", dest="isi_yol", default=None)
         p.add_argument("--pano", dest="pano_yol", default=None)
         p.add_argument("--kanallar", default=None, help="virgülle ayrılmış kanal listesi")
+        p.add_argument("--profil", default=None, help="sürümlü kalibrasyon profili (thresholds.json)")
         p.add_argument("--max-kare", type=int, default=60)
         return p
 
@@ -226,7 +227,7 @@ def main(argv=None) -> int:
     kanallar = a.kanallar.split(",") if a.kanallar else None
     if a.komut == "deepfake":
         from pad.deepfake import DeepfakeSuzgeci
-        suzgec = DeepfakeSuzgeci(kanallar=kanallar)
+        suzgec = DeepfakeSuzgeci(kanallar=kanallar, profil=a.profil)
         suzgec_raporu = suzgec.dosya(
             a.dosya, isi_haritasi_yolu=a.isi_yol, pano_yolu=a.pano_yol, max_kare=a.max_kare
         )
@@ -234,7 +235,7 @@ def main(argv=None) -> int:
         rapor = suzgec_raporu.pad
         sozlesme = suzgec_raporu.to_contract()
     else:
-        motor = PadEngine(kanallar=kanallar)
+        motor = PadEngine(kanallar=kanallar, profil=a.profil)
         rapor = motor.analiz_et_dosya(
             a.dosya, isi_haritasi_yolu=a.isi_yol, pano_yolu=a.pano_yol, max_kare=a.max_kare
         )
