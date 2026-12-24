@@ -14,7 +14,7 @@ from typing import Any
 
 import numpy as np
 
-MODEL_VERSION = "0.3.0"
+MODEL_VERSION = "1.0.0"
 TOOL_NAME = "pad-engine"
 
 # --- karar sınıfları (belge: Gerçek/Canlı, Şüpheli, Yüksek Risk) -----------

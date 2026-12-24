@@ -18,24 +18,18 @@ from __future__ import annotations
 
 import base64
 import os
-import sys
 import tempfile
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import cv2  # noqa: E402
-import numpy as np  # noqa: E402
-
-from pad.base import kayitli_kanallar  # noqa: E402
-from pad.deepfake import DeepfakeSuzgeci  # noqa: E402
-from pad.engine import PadEngine  # noqa: E402
-from pad.heatmap import kapla  # noqa: E402
-from pad.io_utils import baglam_bytes, png_base64  # noqa: E402
-from pad.types import MODEL_VERSION, TOOL_NAME  # noqa: E402
+from pad.base import kayitli_kanallar
+from pad.deepfake import DeepfakeSuzgeci
+from pad.engine import PadEngine
+from pad.heatmap import kapla
+from pad.io_utils import baglam_bytes, png_base64
+from pad.types import MODEL_VERSION, TOOL_NAME
 
 app = FastAPI(title="PAD Engine", version=MODEL_VERSION,
               description="Presentation Attack Detection uzman aracı")

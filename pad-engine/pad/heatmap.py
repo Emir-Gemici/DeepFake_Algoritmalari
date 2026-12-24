@@ -13,7 +13,6 @@ import cv2
 import numpy as np
 
 from .fusion import VARSAYILAN_AGIRLIKLAR
-from .io_utils import normalize01
 from .types import (
     KARAR_INCELE,
     KARAR_KABUL,

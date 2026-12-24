@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main, v1, "v1.*"]
+  pull_request:
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install pad-engine with all extras
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e "./pad-engine[all]"
+
+      - name: Lint with ruff
+        run: ruff check pad-engine
+
+      - name: Run pytest suite
+        run: pytest pad-engine/tests
+
+      - name: CLI smoke test
+        run: pad-engine kanallar
+
+      - name: FastAPI smoke test
+        shell: bash
+        run: |
+          python -c "
+          from fastapi.testclient import TestClient
+          from service.app import app
+          client = TestClient(app)
+          r1 = client.get('/saglik')
+          assert r1.status_code == 200, r1.text
+          data = r1.json()
+          assert data['durum'] == 'ayakta'
+          assert data['model_kullanildi'] is False
+          r2 = client.get('/sozlesme')
+          assert r2.status_code == 200, r2.text
+          print('FastAPI smoke OK:', data['model_surumu'], len(data['kanallar']), 'channels')
+          "

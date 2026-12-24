@@ -63,10 +63,7 @@ try:
 except Exception:
     pass
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
-from kalibre_deepfake import (  # noqa: E402
+from tools.kalibre_deepfake import (
     _bbox_bul,
     buyutme,
     deepfake_video,

@@ -190,7 +190,6 @@ def main():
                 kaynak_gorseller.append(os.path.join(a.kaynak, ad))
 
     satirlar = []
-    rng = np.random.default_rng(a.seed)
     for i in range(a.adet):
         if kaynak_gorseller:
             g = cv2.imread(kaynak_gorseller[i % len(kaynak_gorseller)], cv2.IMREAD_COLOR)

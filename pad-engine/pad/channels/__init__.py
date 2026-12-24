@@ -19,21 +19,23 @@ Kanallar KAYITTA ortaktır; ayrım yalnızca hangi listenin çalıştırıldığ
 Bu sayede bir görüntü tek geçişte her iki yükten de geçirilebilir.
 """
 
-from . import blend  # noqa: F401
-from . import cfa  # noqa: F401
-from . import compression  # noqa: F401
-from . import dct_jpeg  # noqa: F401
-from . import genai_spectrum  # noqa: F401
-from . import moire  # noqa: F401
-from . import residual  # noqa: F401
-from . import rppg  # noqa: F401
-from . import screen_edge  # noqa: F401
-from . import sharpness  # noqa: F401
-from . import specular  # noqa: F401
-from . import temporal  # noqa: F401
-from . import temporal_genai  # noqa: F401
-from . import texture  # noqa: F401
-from . import wavelet  # noqa: F401
+from . import (
+    blend,  # noqa: F401
+    cfa,  # noqa: F401
+    compression,  # noqa: F401
+    dct_jpeg,  # noqa: F401
+    genai_spectrum,  # noqa: F401
+    moire,  # noqa: F401
+    residual,  # noqa: F401
+    rppg,  # noqa: F401
+    screen_edge,  # noqa: F401
+    sharpness,  # noqa: F401
+    specular,  # noqa: F401
+    temporal,  # noqa: F401
+    temporal_genai,  # noqa: F401
+    texture,  # noqa: F401
+    wavelet,  # noqa: F401
+)
 
 # Sunum saldırısı (PAD) motorunun varsayılan sırası (tek kare -> video).
 VARSAYILAN_SIRA = [

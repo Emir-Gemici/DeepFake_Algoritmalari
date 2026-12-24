@@ -16,26 +16,46 @@ GORUNTU_UZANTILARI = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
 
 
 @lru_cache(maxsize=1)
-def _yuz_dedektoru() -> cv2.CascadeClassifier:
-    yol = os.path.join(cv2.data.haarcascades, "haarcascade_frontalface_default.xml")
-    return cv2.CascadeClassifier(yol)
+def _yuz_dedektoru() -> cv2.CascadeClassifier | None:
+    cascade_cls = getattr(cv2, "CascadeClassifier", None)
+    data_mod = getattr(cv2, "data", None)
+    haarcascades = getattr(data_mod, "haarcascades", None) if data_mod is not None else None
+    if cascade_cls is None or not haarcascades:
+        return None
+    yol = os.path.join(haarcascades, "haarcascade_frontalface_default.xml")
+    if not os.path.exists(yol):
+        return None
+    dedektor = cascade_cls(yol)
+    if dedektor.empty():
+        return None
+    return dedektor
 
 
 def yuz_bul(bgr: np.ndarray) -> tuple[int, int, int, int] | None:
     """En büyük yüzü döndürür. Bulamazsa None."""
-    gri = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-    gri = cv2.equalizeHist(gri)
+    if bgr is None or bgr.size == 0 or bgr.ndim < 2:
+        return None
+    h, w = bgr.shape[:2]
+    if min(h, w) < 48:
+        return None
+    dedektor = _yuz_dedektoru()
+    if dedektor is None:
+        return None
+    gri_goruntu = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY) if bgr.ndim == 3 else bgr
+    gri_goruntu = cv2.equalizeHist(gri_goruntu)
     olcek = 1.0
-    if max(gri.shape) > 640:  # hız için küçült
-        olcek = 640.0 / max(gri.shape)
-        gri = cv2.resize(gri, None, fx=olcek, fy=olcek, interpolation=cv2.INTER_AREA)
-    yuzler = _yuz_dedektoru().detectMultiScale(gri, scaleFactor=1.15, minNeighbors=5, minSize=(48, 48))
+    if max(gri_goruntu.shape) > 640:  # hız için küçült
+        olcek = 640.0 / max(gri_goruntu.shape)
+        gri_goruntu = cv2.resize(gri_goruntu, None, fx=olcek, fy=olcek, interpolation=cv2.INTER_AREA)
+    yuzler = dedektor.detectMultiScale(
+        gri_goruntu, scaleFactor=1.15, minNeighbors=5, minSize=(48, 48)
+    )
     if len(yuzler) == 0:
         return None
-    x, y, w, h = max(yuzler, key=lambda r: int(r[2]) * int(r[3]))
+    x, y, fw, fh = max(yuzler, key=lambda r: int(r[2]) * int(r[3]))
     if olcek != 1.0:
-        x, y, w, h = (int(v / olcek) for v in (x, y, w, h))
-    return int(x), int(y), int(w), int(h)
+        x, y, fw, fh = (int(v / olcek) for v in (x, y, fw, fh))
+    return int(x), int(y), int(fw), int(fh)
 
 
 def goruntu_yukle(yol: str) -> Frame:
@@ -85,6 +105,8 @@ def baglam_olustur(yol: str, max_kare: int = 60, atlama: int = 1) -> AnalysisCon
 
 def baglam_bytes(veri: bytes, dosya_adi: str = "yukleme") -> AnalysisContext:
     """Bellekteki görüntü baytlarından tek kareli bağlam üretir (API için)."""
+    if not veri:
+        raise ValueError("boş görüntü verisi")
     dizi = np.frombuffer(veri, dtype=np.uint8)
     bgr = cv2.imdecode(dizi, cv2.IMREAD_COLOR)
     if bgr is None:

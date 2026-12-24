@@ -76,7 +76,7 @@ import cv2
 import numpy as np
 
 from ..base import BaseChannel, kanal_kaydet
-from ..io_utils import gri, normalize01, sigmoid_esik
+from ..io_utils import gri, sigmoid_esik
 from ..types import SALDIRI_DEEPFAKE, AnalysisContext, ChannelResult
 
 # --- artık ölçekleri -------------------------------------------------------

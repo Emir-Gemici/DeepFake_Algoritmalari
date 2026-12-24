@@ -21,7 +21,6 @@ from .types import (
     KARAR_INCELE,
     KARAR_KABUL,
     KARAR_RED,
-    MODEL_VERSION,
     SALDIRI_BASKI,
     SALDIRI_BELIRSIZ,
     SALDIRI_DEEPFAKE,

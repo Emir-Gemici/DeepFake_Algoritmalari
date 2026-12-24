@@ -24,9 +24,8 @@ import json
 import os
 import sys
 
-import numpy as np
-
 import matplotlib
+import numpy as np
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -36,7 +35,6 @@ try:
 except Exception:
     pass
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from pad.deepfake import ESIK_SUPHELI, KATMANLAR, DeepfakeSuzgeci  # noqa: E402
 
 MUREKKEP = "#0F1E22"

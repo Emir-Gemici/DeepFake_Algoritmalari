@@ -26,13 +26,12 @@ import json
 import os
 import sys
 
+import matplotlib
 import numpy as np
 
-import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from pad.engine import PadEngine  # noqa: E402
 from pad.fusion import ESIK_SUPHELI  # noqa: E402
 

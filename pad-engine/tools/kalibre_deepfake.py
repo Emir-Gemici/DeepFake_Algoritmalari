@@ -41,15 +41,13 @@ try:
 except Exception:
     pass
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from pad.channels.blend import harman_olcumleri  # noqa: E402
-from pad.channels.cfa import cfa_olcumleri  # noqa: E402
-from pad.channels.genai_spectrum import genai_olcumleri  # noqa: E402
-from pad.channels.temporal_genai import zamansal_genai_olcumleri  # noqa: E402
-from pad.dsp import karesel_kirp  # noqa: E402
-from pad.io_utils import gri, yuz_bul  # noqa: E402
-from pad.types import AnalysisContext, Frame  # noqa: E402
+from pad.channels.blend import harman_olcumleri
+from pad.channels.cfa import cfa_olcumleri
+from pad.channels.genai_spectrum import genai_olcumleri
+from pad.channels.temporal_genai import zamansal_genai_olcumleri
+from pad.dsp import karesel_kirp
+from pad.io_utils import gri, yuz_bul
+from pad.types import AnalysisContext, Frame
 
 KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 H = W = 512
@@ -99,7 +97,8 @@ def dokulu_taban(
     img = np.full((h, w, 3), (58.0, 54.0, 50.0), np.float32) * isik[..., None]
     # (3) sahne kenarları: kalıntı dağılımına ağır kuyruk kazandırır
     for _ in range(7):
-        x0 = int(r.integers(0, w)); y0 = int(r.integers(0, h))
+        x0 = int(r.integers(0, w))
+        y0 = int(r.integers(0, h))
         x1 = int(np.clip(x0 + r.integers(-w // 3, w // 3), 0, w))
         y1 = int(np.clip(y0 + r.integers(-h // 3, h // 3), 0, h))
         ton = float(r.uniform(28, 132))

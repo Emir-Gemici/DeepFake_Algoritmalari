@@ -38,8 +38,8 @@ import cv2
 import numpy as np
 
 from ..base import BaseChannel, kanal_kaydet
-from ..types import SALDIRI_EKRAN_REPLAY, AnalysisContext, ChannelResult
 from ..io_utils import gri, normalize01, sigmoid_esik
+from ..types import SALDIRI_EKRAN_REPLAY, AnalysisContext, ChannelResult
 
 # --- çalışma ölçeği / performans -------------------------------------------
 # Takip 480 px uzun kenarda yapılır: piksel eşiklerinin (artık, akış) çözünürlükten

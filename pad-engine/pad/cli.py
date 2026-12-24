@@ -29,12 +29,10 @@ except Exception:
 if os.name == "nt":
     os.system("")  # ANSI kaçış dizilerini etkinleştir
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from pad.base import kayitli_kanallar  # noqa: E402
-from pad.engine import PadEngine  # noqa: E402
-from pad.fusion import VARSAYILAN_AGIRLIKLAR  # noqa: E402
-from pad.types import KARAR_INCELE, KARAR_KABUL, KARAR_RED  # noqa: E402
+from pad.base import kayitli_kanallar
+from pad.engine import PadEngine
+from pad.fusion import VARSAYILAN_AGIRLIKLAR
+from pad.types import KARAR_INCELE, KARAR_KABUL, KARAR_RED
 
 CIKIS_KODU = {KARAR_KABUL: 0, KARAR_INCELE: 2, KARAR_RED: 3}
 
