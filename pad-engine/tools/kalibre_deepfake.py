@@ -450,12 +450,90 @@ def ornekleri_uret(taban: np.ndarray, ad_oneki: str = "") -> list[tuple[str, np.
     ]
 
 
+def temiz_taban_olc(adet: int = 12, dizin: str | None = None) -> int:
+    """
+    Kanal başına TEMİZ TABAN ölçer ve `pad/deepfake.py` için hazır tablo basar.
+
+    Neden gerekli: kanalların bir kısmı manipüle edilmemiş bir kamera
+    karesinde de yüksek ve neredeyse sabit bir skor üretir. Bu, o kanalın
+    ayırt etme gücü değil, kalibrasyon kaymasıdır — ilgili eşikler demosaic
+    zincirinden geçmemiş sentetik bir sete göre konmuştur. Mutlak skorları
+    toplamak, temiz her kareyi şüpheli yapar. Süzgeç bu yüzden kanalın
+    KENDİ tabanını aşan payını kullanır; bu araç o tabanı ölçer.
+    """
+    from pad.deepfake import DeepfakeSuzgeci
+    from pad.types import AnalysisContext, Frame
+
+    suzgec = DeepfakeSuzgeci()
+    toplu: dict[str, list[float]] = {}
+    kaynaklar: list[tuple[str, np.ndarray]] = []
+
+    if dizin:
+        yollar = sorted(
+            y for kalip in ("*.png", "*.jpg", "*.jpeg", "*.bmp")
+            for y in glob.glob(os.path.join(dizin, kalip))
+        )[:adet]
+        for yol in yollar:
+            img = cv2.imread(yol, cv2.IMREAD_COLOR)
+            if img is not None:
+                kaynaklar.append((os.path.basename(yol), img))
+    else:
+        rng = np.random.default_rng(4242)
+        for i in range(adet):
+            kamera = kamera_benzeri(dokulu_taban(1000 + 37 * i))
+            kaynaklar.append((f"sentetik_{i:02d}", jpeg(kamera, int(rng.integers(84, 97)))))
+
+    if not kaynaklar:
+        print("HATA: ölçülecek temiz görüntü bulunamadı.")
+        return 1
+
+    print(f"{len(kaynaklar)} TEMİZ kare üzerinde kanal tabanları ölçülüyor...")
+    for ad, img in kaynaklar:
+        ctx = AnalysisContext(
+            frames=[Frame(bgr=img, face_bbox=_bbox_bul(img))], fps=0.0, kaynak=ad
+        )
+        rapor = suzgec.calistir(ctx)
+        for c in rapor.pad.channels:
+            if c.error is None and c.confidence > 0.0:
+                toplu.setdefault(c.name, []).append(float(c.attack_score))
+
+    print()
+    print("=" * 78)
+    print("  TEMİZ TABAN ÖLÇÜMÜ — pad/deepfake.py içindeki TEMIZ_TABAN tablosu")
+    print("=" * 78)
+    print(f"  {'kanal':<18}{'medyan':>9}{'ort':>9}{'std':>8}{'maks':>8}{'n':>5}")
+    tablo: dict[str, float] = {}
+    for kanal in sorted(toplu):
+        d = np.asarray(toplu[kanal], dtype=np.float64)
+        # Taban olarak MEDYAN alınır: tek bir aykırı kare tabanı şişirip
+        # kanalı sağır etmesin.
+        tablo[kanal] = float(np.median(d))
+        print(f"  {kanal:<18}{np.median(d):9.3f}{d.mean():9.3f}{d.std():8.3f}"
+              f"{d.max():8.3f}{d.size:5d}")
+    print()
+    print("  Kopyalanacak tablo:")
+    print("  TEMIZ_TABAN = {")
+    for kanal, v in sorted(tablo.items(), key=lambda kv: -kv[1]):
+        print(f'      "{kanal}": {v:.2f},')
+    print("  }")
+    print()
+    print("  NOT: bu sayılar SENTETİK kamera karelerinden geldi. Gerçek")
+    print("  cihazınızdan çekilmiş temiz kareler için --taban --dizin YOL kullanın;")
+    print("  saha kalibrasyonu için doğru yol budur.")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Deepfake süzgeci eşik kalibrasyonu")
     ap.add_argument("--dizin", default=None, help="gerçek görüntü klasörü (negatif kabul edilir)")
     ap.add_argument("--sahte-dizin", default=None, help="bilinen sahte görüntü klasörü")
     ap.add_argument("--en-fazla", type=int, default=6, help="klasör başına örnek sayısı")
+    ap.add_argument("--taban", action="store_true",
+                    help="kanal başına TEMİZ TABAN ölç (pad/deepfake.py TEMIZ_TABAN tablosu)")
     a = ap.parse_args(argv)
+
+    if a.taban:
+        return temiz_taban_olc(adet=max(4, a.en_fazla * 2), dizin=a.dizin)
 
     satirlar: list[dict] = []
 

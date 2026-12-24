@@ -61,7 +61,7 @@ güçlü moiré, "deepfake" yerine "ekran replay" demeyi gerektirir.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import cv2
@@ -98,6 +98,87 @@ from .types import (
 #     deepfake iddiasını ZAYIFLATAN bir kanıt olarak da okunabilir.
 #   * `sensor_izi` kapısını geçemediğinde confidence=0 verip kendini karardan
 #     çıkarır; bu yüzden ağırlığı yüksek tutulabilir — konuştuğunda emindir.
+# ---------------------------------------------------------------------------
+# TEMİZ TABAN — kanal başına, manipüle edilmemiş kamera karesinde ölçülen skor
+# ---------------------------------------------------------------------------
+# NEDEN GEREKLİ (ölçümle bulundu, tools/kalibre_deepfake.py --taban):
+# Kanalların bir kısmı TEMİZ bir kamera karesinde de yüksek ve neredeyse SABİT
+# bir skor üretir:
+#
+#     kanal            temiz medyan   std     sahte ort   ayrım
+#     residual             0.692     0.004      0.67      -0.02   <-- ayırmıyor
+#     wavelet              0.718     0.027      0.86      +0.14
+#     moire                0.384     0.043      0.50      +0.09
+#     dct_jpeg             0.263     0.023      0.27      +0.03
+#     harman_siniri        0.239     0.079      0.66      +0.35
+#     genai_spektrum       0.082     0.020      0.34      +0.26
+#
+# Bu yüksek taban kanalın ayırt etme gücü DEĞİLDİR; kalibrasyon kaymasıdır.
+# `residual` ve `wavelet` eşikleri, demosaic zincirinden geçmemiş sentetik bir
+# PAD setine göre konmuştu; gerçek bir kamera karesi demosaic yüzünden en ince
+# oktavını zaten kaybeder ve bu kanallar masum karede de ateşler.
+#
+# Mutlak skorları toplamak bu yüzden yıkıcıydı: ÖLÇÜLDÜ, temiz kareler
+# 49.6-54.4 puan alıp TAMAMI "ŞÜPHELİ" ilan ediliyordu. Sıralama doğruydu ama
+# taban tamamen kaymıştı, yani sistem pratikte kullanılamazdı.
+#
+# ÇÖZÜM: bir kanalın karara katkısı mutlak skoru değil, KENDİ TEMİZ TABANINI
+# AŞAN payıdır:
+#
+#     katki = max(0, skor - taban) / (1 - taban)
+#
+# Bunun iki güzel sonucu var:
+#   1. Ayırt etmeyen bir kanal (residual: sahte 0.67 < taban 0.69) kendiliğinden
+#      sıfırlanır. Ağırlığını elle sıfırlamaya gerek kalmaz; ölçüm karar verir.
+#   2. Taban gerçek cihazla yeniden ölçülebilir:
+#      `tools/kalibre_deepfake.py --taban --dizin TEMIZ_KARELER`
+#      Saha kalibrasyonunun doğru yolu budur.
+#
+# DÜRÜSTLÜK: aşağıdaki sayılar SENTETİK kamera karelerinden ölçüldü. Gerçek
+# cihazda farklı olacaktır ve yeniden ölçülmelidir.
+TEMIZ_TABAN: dict[str, float] = {
+    "wavelet": 0.72,
+    "residual": 0.69,
+    "moire": 0.38,
+    "dct_jpeg": 0.26,
+    "harman_siniri": 0.24,
+    "genai_spektrum": 0.08,
+    # Aşağıdaki ikisi bu koşumda ölçülemedi: `sensor_izi` kapısını geçemediği
+    # için (tek kare, arka planda iz yok), `zamansal_genai` ise video
+    # gerektirdiği için. Ölçülene kadar temkinli bir varsayılan kullanılır.
+    "sensor_izi": 0.10,
+    "zamansal_genai": 0.15,
+}
+# Tabanı ölçülmemiş bir kanal için varsayılan. Sıfır DEĞİLDİR: ölçmediğimiz bir
+# kanalın tabanının sıfır olduğunu varsaymak, tam da düzeltmeye çalıştığımız
+# hatayı yeniden üretirdi.
+TABAN_VARSAYILAN = 0.20
+
+
+def taban_ustu(kanal_adi: str, skor: float) -> float:
+    """Kanalın temiz tabanını aşan, 0..1'e normalize edilmiş payı."""
+    taban = float(TEMIZ_TABAN.get(kanal_adi, TABAN_VARSAYILAN))
+    taban = float(np.clip(taban, 0.0, 0.95))
+    return float(np.clip((float(skor) - taban) / (1.0 - taban), 0.0, 1.0))
+
+
+def taban_duzeltilmis(sonuclar: list[ChannelResult]) -> list[ChannelResult]:
+    """
+    Füzyona girecek kopyaları üretir: skor yerine taban üstü katkı.
+
+    Raporlanan sonuç NESNELERİ değişmez — kullanıcı ham ölçümü görmeye devam
+    eder; yalnızca karara giren değer düzeltilir. İkisi de metriklere yazılır.
+    """
+    duzeltilmis: list[ChannelResult] = []
+    for r in sonuclar:
+        katki = taban_ustu(r.name, r.attack_score)
+        r.metrics["ham_skor"] = float(r.attack_score)
+        r.metrics["temiz_taban"] = float(TEMIZ_TABAN.get(r.name, TABAN_VARSAYILAN))
+        r.metrics["taban_ustu_katki"] = katki
+        duzeltilmis.append(replace(r, attack_score=katki))
+    return duzeltilmis
+
+
 DEEPFAKE_AGIRLIKLARI: dict[str, float] = {
     "harman_siniri": 1.5,
     "genai_spektrum": 1.4,
@@ -110,10 +191,21 @@ DEEPFAKE_AGIRLIKLARI: dict[str, float] = {
 }
 
 # --- karar eşikleri (0..100) -----------------------------------------------
-# PAD'den (35 / 70) daha muhafazakâr: bir içeriği "üretilmiş" ilan etmenin
-# bedeli, bir kimlik doğrulamayı insana yönlendirmenin bedelinden ağırdır.
-ESIK_SUPHELI = 40.0
-ESIK_YUKSEK = 72.0
+# Eşikler TABAN DÜZELTMESİNDEN SONRA yeniden ölçüldü. Ölçülen dağılım
+# (7 temiz kamera karesi + 4 manipülasyon ailesi):
+#
+#     TEMİZ  : 2.7 – 12.2   (ortalama 7.4)
+#     SAHTE  : 34.0 – 48.4  (ortalama 42.0)
+#
+# İki küme arasında 12.2 → 34.0 boşluğu var; şüphe eşiği bu boşluğun içine
+# konur. Düzeltmeden önceki eşik (40) bu ölçekte anlamsızdı: taban zaten
+# ~51 olduğu için temiz kareler de eşiği aşıyordu.
+ESIK_SUPHELI = 22.0
+# Yüksek risk eşiği bilinçli olarak ölçülen sahte tavanının (48.4) ÜSTÜNDE
+# bırakıldı: sentetik veriyle kalibre edilmiş bir sistem otomatik RET
+# vermemeli, insan incelemesine yönlendirmeli. Gerçek veriyle kalibrasyondan
+# sonra aşağı çekilebilir.
+ESIK_YUKSEK = 55.0
 # Bu güvenin altında sistem tek başına RED veremez; insan incelemesine yönlendirir.
 MIN_RET_GUVENI = 0.40
 
@@ -395,12 +487,15 @@ class DeepfakeSuzgeci:
         sonuclar = [k.analyze(ctx) for k in self.kanallar]
         sure_ms = (time.perf_counter() - t0) * 1000.0
 
-        risk, guven, paylar = fusion.fuzyon(sonuclar, DEEPFAKE_AGIRLIKLARI)
-        saldiri = _saldiri_turu(sonuclar, risk)
+        # Karar, kanalların TEMİZ TABANINI AŞAN payından verilir (bkz.
+        # TEMIZ_TABAN). Raporlanan kanal skorları ham kalır.
+        katki_sonuclari = taban_duzeltilmis(sonuclar)
+        risk, guven, paylar = fusion.fuzyon(katki_sonuclari, DEEPFAKE_AGIRLIKLARI)
+        saldiri = _saldiri_turu(katki_sonuclari, risk)
         sonuc, karar = _karar_ver(risk, guven)
 
-        ad_haritasi = {r.name: r for r in sonuclar}
-        katmanlar = [_katman_ozeti(k, ad_haritasi) for k in KATMANLAR]
+        katki_haritasi = {r.name: r for r in katki_sonuclari}
+        katmanlar = [_katman_ozeti(k, katki_haritasi) for k in KATMANLAR]
 
         aciklama = _aciklama(risk, saldiri, katmanlar, ctx.video_mu)
         _ana, kanitlar = fusion.aciklama_uret(sonuclar, risk, saldiri, paylar)
@@ -420,7 +515,9 @@ class DeepfakeSuzgeci:
         )
 
         birincil = ctx.primary.bgr
-        heat = self._isi_harmanla(sonuclar, birincil.shape[:2])
+        # Isı haritası da karara giren katkıyla ağırlıklandırılır: ekranda
+        # kırmızı olan yer, karara gerçekten katkı veren yer olmalıdır.
+        heat = self._isi_harmanla(katki_sonuclari, birincil.shape[:2])
         if isi_haritasi_yolu:
             cv2.imwrite(isi_haritasi_yolu, heatmap.kapla(birincil, heat, alpha=0.55))
             rapor.heatmap_path = isi_haritasi_yolu
