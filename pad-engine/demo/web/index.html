@@ -272,10 +272,14 @@ kbd{
 
 <header class="ust">
   <div>
-    <span class="eyebrow">Modelsiz sunum saldırısı tespiti</span>
-    <h1>pad-engine<span class="surum">canlı tarayıcı demosu · model 0.3.0</span></h1>
+    <span class="eyebrow" id="ust-eyebrow">Modelsiz deepfake süzgeci &amp; PAD</span>
+    <h1>pad-engine<span class="surum" id="surum-rozet">canlı tarayıcı demosu</span></h1>
   </div>
   <div class="arac-cubugu">
+    <div class="seg" id="seg-mod" aria-label="Analiz modu">
+      <button type="button" data-m="deepfake" aria-pressed="true">Deepfake (5 katman)</button>
+      <button type="button" data-m="pad" aria-pressed="false">PAD (Sunum)</button>
+    </div>
     <div class="seg" id="seg-kaynak">
       <button type="button" data-k="kamera" aria-pressed="false">kamera</button>
       <button type="button" data-k="sentetik-ekran" aria-pressed="false">örnek desen üret</button>
@@ -335,10 +339,10 @@ kbd{
       </div>
       <div class="risk-cizgi">
         <div class="dolgu" id="risk-dolgu"></div>
-        <div class="esik" style="left:35%"></div>
-        <div class="esik" style="left:65%"></div>
+        <div class="esik" id="esik-suphe" style="left:22%"></div>
+        <div class="esik" id="esik-yuksek" style="left:55%"></div>
       </div>
-      <div class="risk-alt"><span>0 · gerçek</span><span>35 · şüpheli</span><span>65 · yüksek risk</span></div>
+      <div class="risk-alt"><span>0 · gerçek</span><span id="etiket-suphe">22 · şüpheli</span><span id="etiket-yuksek">55 · yüksek risk</span></div>
       <div class="readout">
         <div><span class="k">olası saldırı türü</span><span class="v hi" id="ro-saldiri">yok</span></div>
         <div><span class="k">füzyon güveni</span><span class="v" id="ro-guven">0,00</span></div>
@@ -357,7 +361,7 @@ kbd{
       </div>
     </div>
 
-    <div class="panel">
+    <div class="panel" id="panel-katmanlar">
       <h3>Süzgeç katmanları · motordan</h3>
       <div id="katmanlar"></div>
     </div>
@@ -887,11 +891,19 @@ function titremeOlc(){
    skor UYDURULMAZ; "motor bağlı değil" denir.
    ================================================================= */
 const MOTOR_ADRES = (new URLSearchParams(location.search)).get("motor")
-                 || "http://127.0.0.1:8010";
+                 || (location.protocol.startsWith("http") && location.pathname.startsWith("/demo")
+                     ? location.origin
+                     : "http://127.0.0.1:8010");
 const MOTOR_ARALIK_MS   = 900;   // iki analiz arasında en az bu kadar beklenir
 const MOTOR_JPEG_KALITE = 0.92;
 const MOTOR_MAKS_KENAR  = 768;   // gönderilen karenin uzun kenarı (hız sınırı)
 const MOTOR_ZAMAN_ASIMI = 15000;
+
+let aktifMod = "deepfake";   // "deepfake" | "pad"
+const MOD_ESIK = {
+  deepfake: {suphe: 22, yuksek: 55, uc: "/deepfake_base64", etiket: "Modelsiz deepfake süzgeci (5 katman)"},
+  pad:      {suphe: 35, yuksek: 70, uc: "/analiz_base64",   etiket: "Modelsiz sunum saldırısı tespiti (PAD)"},
+};
 
 const motor = {
   bagli:false, mesgul:false, sonIstek:0, hata:"",
@@ -904,18 +916,21 @@ function motorBanner(){
   const el = document.getElementById("motor-durum");
   if(!el) return;
   if(motor.bagli){
-    const n = motor.saglik && motor.saglik.deepfake_kanallari
-            ? motor.saglik.deepfake_kanallari.length : 0;
+    const liste = aktifMod === "deepfake"
+      ? (motor.saglik && motor.saglik.deepfake_kanallari)
+      : (motor.saglik && motor.saglik.pad_kanallari);
+    const n = liste ? liste.length : 0;
+    const modAdi = aktifMod === "deepfake" ? "deepfake kanalı" : "PAD kanalı";
     el.className = "motor-serit bagli";
     el.innerHTML = '<span class="nokta"></span><span>motor bağlı · ' +
-      MOTOR_ADRES + ' · ' + n + ' deepfake kanalı · ' +
+      MOTOR_ADRES + ' · ' + n + ' ' + modAdi + ' · ' +
       (motor.gecikmeMs ? sayi(motor.gecikmeMs, 0) + ' ms/analiz' : 'ölçülüyor…') +
       '</span>';
   }else{
     el.className = "motor-serit kopuk";
     el.innerHTML = '<span class="nokta"></span><span><b>Motor bağlı değil.</b> ' +
       'Skorlar gösterilmiyor — bu demo tarayıcıda analiz taklidi yapmaz. ' +
-      'Başlatmak için: <code>py -3 -m uvicorn service.app:app --port 8010</code>' +
+      'Başlatmak için: <code>pad-engine sunucu --demo</code>' +
       (motor.hata ? ' <span class="ince">(' + motor.hata + ')</span>' : '') +
       '</span>';
   }
@@ -931,6 +946,10 @@ async function motorSaglik(){
     motor.saglik = await y.json();
     motor.bagli = true;
     motor.hata = "";
+    const surumEl = document.getElementById("surum-rozet");
+    if(surumEl && motor.saglik.model_surumu){
+      surumEl.textContent = "canlı tarayıcı demosu · v" + motor.saglik.model_surumu;
+    }
     katmanPaneliKur(motor.saglik.deepfake_katmanlari || []);
   }catch(err){
     motor.bagli = false;
@@ -978,7 +997,7 @@ async function motoraSor(){
   try{
     const c = new AbortController();
     const zt = setTimeout(() => c.abort(), MOTOR_ZAMAN_ASIMI);
-    const y = await fetch(MOTOR_ADRES + "/deepfake_base64", {
+    const y = await fetch(MOTOR_ADRES + MOD_ESIK[aktifMod].uc, {
       method:"POST",
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({base64:kare.b64, dosya_adi:"kare.jpg", isi_haritasi:true}),
@@ -1267,8 +1286,15 @@ function sahneCiz(roi){
   ctx.save();
   if(aynala){ ctx.translate(cw, 0); ctx.scale(-1, 1); }
   ctx.drawImage(isCanvas, ox, oy, dw, dh);
-  if(isiGoster && moireDurum.gecerli && roi){
-    isiKaplamaCiz(ctx, ox + roi.x * s, oy + roi.y * s, roi.n * s, roi.n * s);
+  if(isiGoster){
+    if(motor.bagli && motor.isiResmi && motor.isiResmi.complete && motor.isiResmi.naturalWidth > 0){
+      ctx.save();
+      ctx.globalAlpha = 0.72;
+      ctx.drawImage(motor.isiResmi, ox, oy, dw, dh);
+      ctx.restore();
+    }else if(moireDurum.gecerli && roi){
+      isiKaplamaCiz(ctx, ox + roi.x * s, oy + roi.y * s, roi.n * s, roi.n * s);
+    }
   }
   ctx.restore();
 
@@ -1394,6 +1420,7 @@ function katmanPaneliKur(katmanlar){
         '<span class="katman-durum">—</span>' +
       '</div>' +
       '<div class="kanal-cubuk"><div class="dolgu"></div></div>' +
+      '<div class="kanal-guven katman-kanit"></div>' +
     '</div>').join("");
 }
 
@@ -1412,15 +1439,18 @@ function katmanlariGuncelle(suzgec){
     if(!el) return;
     const durum = el.querySelector(".katman-durum");
     const dolgu = el.querySelector(".dolgu");
+    const kanitEl = el.querySelector(".katman-kanit");
     if(!k.olculdu){
       durum.textContent = "ölçülemedi";
       durum.className = "katman-durum yok";
       dolgu.style.width = "0%";
+      if(kanitEl) kanitEl.textContent = k.kanit || "";
     }else{
       durum.textContent = (k.takildi ? "TAKILDI " : "geçti ") + sayi(k.skor, 2);
       durum.className = "katman-durum " + (k.takildi ? "takildi" : "gecti");
       dolgu.style.width = (100 * k.skor) + "%";
       dolgu.style.background = k.takildi ? "var(--accent)" : "var(--accent-2)";
+      if(kanitEl) kanitEl.textContent = k.kanit || "";
     }
   });
 }
@@ -1503,8 +1533,9 @@ function arayuzGuncelle(){
   elRiskKarar.textContent = v.karar;
   elRozetKarar.textContent = v.karar;
   elRiskDolgu.style.width = kis(riskEma, 0, 100) + "%";
-  elRiskDolgu.style.background = riskEma >= RISK_YUKSEK ? "var(--accent)"
-    : (riskEma >= RISK_SUPHE
+  const cfgMod = MOD_ESIK[aktifMod];
+  elRiskDolgu.style.background = riskEma >= cfgMod.yuksek ? "var(--accent)"
+    : (riskEma >= cfgMod.suphe
         ? "color-mix(in srgb, var(--accent) 60%, var(--accent-2))"
         : "var(--accent-2)");
 
@@ -1641,6 +1672,36 @@ function ozTest(){
 /* =================================================================
    12) OLAYLAR
    ================================================================= */
+function modDegistir(yeniMod){
+  if(!MOD_ESIK[yeniMod] || yeniMod === aktifMod) return;
+  aktifMod = yeniMod;
+  document.querySelectorAll("#seg-mod button").forEach(b => {
+    b.setAttribute("aria-pressed", String(b.dataset.m === aktifMod));
+  });
+  const cfgMod = MOD_ESIK[aktifMod];
+  document.getElementById("ust-eyebrow").textContent = cfgMod.etiket;
+  document.getElementById("esik-suphe").style.left = cfgMod.suphe + "%";
+  document.getElementById("esik-yuksek").style.left = cfgMod.yuksek + "%";
+  document.getElementById("etiket-suphe").textContent = cfgMod.suphe + " · şüpheli";
+  document.getElementById("etiket-yuksek").textContent = cfgMod.yuksek + " · yüksek risk";
+  const katmanPanel = document.getElementById("panel-katmanlar");
+  if(katmanPanel) katmanPanel.style.display = aktifMod === "deepfake" ? "grid" : "none";
+  // Mod değiştiğinde eski modun skorlarını temizle (yanıltıcı karışım olmasın)
+  motor.sonuc = null;
+  motor.isiResmi = null;
+  motor.sonIstek = 0;
+  ilkOlcum = true;
+  Object.keys(kanalDOM).forEach(k => delete kanalDOM[k]);
+  if(elKanallar) elKanallar.innerHTML = "";
+  motorBanner();
+  bosArayuz();
+}
+
+document.getElementById("seg-mod").addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if(b && b.dataset.m) modDegistir(b.dataset.m);
+});
+
 document.getElementById("seg-kaynak").addEventListener("click", e => {
   const b = e.target.closest("button");
   if(!b) return;

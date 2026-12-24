@@ -213,12 +213,30 @@ def main(argv=None) -> int:
         )
     )
     alt.add_parser("kanallar", help="kayıtlı kanalları listele")
+    sunucu_p = alt.add_parser("sunucu", help="FastAPI REST servisini ve demoyu tek komutla başlat")
+    sunucu_p.add_argument("--host", default="127.0.0.1")
+    sunucu_p.add_argument("--port", type=int, default=8010)
+    sunucu_p.add_argument("--demo", dest="demo", action="store_true", default=True)
+    sunucu_p.add_argument("--demo-yok", dest="demo", action="store_false")
+    sunucu_p.add_argument("--profil", default=None, help="kalibrasyon profili (thresholds.json)")
 
     a = ap.parse_args(argv)
     renk = Renk(acik=not a.renksiz and sys.stdout.isatty())
 
     if a.komut == "kanallar":
         return komut_kanallar(renk)
+
+    if a.komut == "sunucu":
+        import uvicorn
+
+        os.environ["PAD_SERVE_DEMO"] = "1" if a.demo else "0"
+        if a.profil:
+            os.environ["PAD_CALIBRATION_PROFILE"] = a.profil
+        print(f"PAD Engine servisi: http://{a.host}:{a.port}")
+        if a.demo:
+            print(f"Tarayıcı demosu:    http://{a.host}:{a.port}/demo/")
+        uvicorn.run("service.app:app", host=a.host, port=a.port)
+        return 0
 
     if not os.path.exists(a.dosya):
         print(renk.kirmizi(f"HATA: dosya bulunamadı: {a.dosya}"))
